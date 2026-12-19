@@ -1,0 +1,787 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Core Primitives
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'gaurabkumarpandit9706@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOrgAdmin(orgId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/admins/$(request.auth.uid));
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptionalStringList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function isSafeUrl(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is string &&
+        data[key].size() <= maxLen &&
+        (
+          data[key].size() == 0 ||
+          data[key].matches('^https://.*') ||
+          data[key].matches('^/src/assets/images/.*')
+        )
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'accountType', 'isPublic', 'isActive',
+          'onboardingCompleted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'accountType', 'isPublic', 'isActive',
+          'onboardingCompleted', 'photoUrl', 'coverUrl', 'headline',
+          'currentPosition', 'currentOrganization', 'specialty',
+          'subSpecialties', 'experienceYears', 'education', 'college',
+          'languages', 'about', 'achievements', 'surgeriesCount',
+          'proceduresCount', 'otherMetricsLabel', 'otherMetricsCount',
+          'skills', 'previousExperience', 'contactWebsite', 'age',
+          'gender', 'location', 'linkedinUrl', 'connectionsCount',
+          'followersCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.accountType in ['doctor', 'user'] &&
+        data.isPublic is bool &&
+        data.isActive is bool &&
+        data.onboardingCompleted is bool &&
+        isSafeUrl(data, 'photoUrl', 500) &&
+        isSafeUrl(data, 'coverUrl', 500) &&
+        isOptionalString(data, 'headline', 160) &&
+        isOptionalString(data, 'currentPosition', 120) &&
+        isOptionalString(data, 'currentOrganization', 140) &&
+        isOptionalString(data, 'specialty', 100) &&
+        isOptionalStringList(data, 'subSpecialties', 10) &&
+        isOptionalNumber(data, 'experienceYears', 0, 80) &&
+        isOptionalString(data, 'education', 200) &&
+        isOptionalString(data, 'college', 160) &&
+        isOptionalStringList(data, 'languages', 10) &&
+        isOptionalString(data, 'about', 2000) &&
+        isOptionalString(data, 'achievements', 1000) &&
+        isOptionalNumber(data, 'surgeriesCount', 0, 500000) &&
+        isOptionalNumber(data, 'proceduresCount', 0, 500000) &&
+        isOptionalString(data, 'otherMetricsLabel', 80) &&
+        isOptionalNumber(data, 'otherMetricsCount', 0, 1000000) &&
+        isOptionalStringList(data, 'skills', 15) &&
+        isOptionalStringList(data, 'previousExperience', 10) &&
+        isSafeUrl(data, 'contactWebsite', 300) &&
+        isOptionalNumber(data, 'age', 13, 120) &&
+        isOptionalString(data, 'gender', 40) &&
+        isOptionalString(data, 'location', 120) &&
+        isSafeUrl(data, 'linkedinUrl', 300) &&
+        isOptionalNumber(data, 'connectionsCount', 0, 1000000) &&
+        isOptionalNumber(data, 'followersCount', 0, 1000000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'termsAccepted', 'emailVerified',
+          'isDeactivated', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'phone', 'termsAccepted', 'emailVerified',
+          'isDeactivated', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        isOptionalString(data, 'phone', 40) &&
+        data.termsAccepted is bool &&
+        data.emailVerified is bool &&
+        data.isDeactivated is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll([
+          'orgId', 'name', 'industry', 'description', 'location',
+          'ownerUid', 'followersCount', 'isPublic', 'isActive',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orgId', 'name', 'industry', 'description', 'location',
+          'website', 'logoUrl', 'coverUrl', 'ownerUid', 'followersCount',
+          'isPublic', 'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.orgId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.industry is string && data.industry.size() >= 2 && data.industry.size() <= 80 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 2000 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 160 &&
+        isSafeUrl(data, 'website', 300) &&
+        isSafeUrl(data, 'logoUrl', 500) &&
+        isSafeUrl(data, 'coverUrl', 500) &&
+        isValidId(data.ownerUid) &&
+        data.followersCount is number && data.followersCount >= 0 && data.followersCount <= 10000000 &&
+        data.isPublic is bool &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrgAdmin(data) {
+      return data.keys().hasAll(['memberUid', 'orgId', 'role', 'addedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['memberUid', 'orgId', 'role', 'addedByUid', 'createdAt']) &&
+        isValidId(data.memberUid) &&
+        isValidId(data.orgId) &&
+        data.role in ['owner', 'admin'] &&
+        isValidId(data.addedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOrgFollower(data) {
+      return data.keys().hasAll(['followerUid', 'orgId', 'createdAt']) &&
+        data.keys().hasOnly(['followerUid', 'orgId', 'createdAt']) &&
+        isValidId(data.followerUid) &&
+        isValidId(data.orgId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'postId', 'authorUid', 'authorName', 'authorAccountType',
+          'content', 'likesCount', 'commentsCount', 'isPublic',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'postId', 'authorUid', 'authorName', 'authorHeadline',
+          'authorPhotoUrl', 'authorAccountType', 'orgId', 'orgName',
+          'content', 'imageUrl', 'hashtags', 'likesCount', 'commentsCount',
+          'isPublic', 'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.postId) &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 140 &&
+        isOptionalString(data, 'authorHeadline', 180) &&
+        isSafeUrl(data, 'authorPhotoUrl', 500) &&
+        data.authorAccountType in ['doctor', 'user', 'org'] &&
+        isOptionalString(data, 'orgId', 128) &&
+        isOptionalString(data, 'orgName', 140) &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 3000 &&
+        isSafeUrl(data, 'imageUrl', 500) &&
+        isOptionalStringList(data, 'hashtags', 10) &&
+        data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 10000000 &&
+        data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 10000000 &&
+        data.isPublic is bool &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPostLike(data) {
+      return data.keys().hasAll(['likerUid', 'postId', 'createdAt']) &&
+        data.keys().hasOnly(['likerUid', 'postId', 'createdAt']) &&
+        isValidId(data.likerUid) &&
+        isValidId(data.postId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPostComment(data) {
+      return data.keys().hasAll(['commentId', 'postId', 'authorUid', 'authorName', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['commentId', 'postId', 'authorUid', 'authorName', 'authorHeadline', 'authorPhotoUrl', 'content', 'createdAt']) &&
+        isValidId(data.commentId) &&
+        isValidId(data.postId) &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 140 &&
+        isOptionalString(data, 'authorHeadline', 180) &&
+        isSafeUrl(data, 'authorPhotoUrl', 500) &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConnection(data) {
+      return data.keys().hasAll([
+          'connectionId', 'requesterUid', 'addresseeUid',
+          'participantUids', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'connectionId', 'requesterUid', 'addresseeUid',
+          'participantUids', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.connectionId) &&
+        isValidId(data.requesterUid) &&
+        isValidId(data.addresseeUid) &&
+        data.requesterUid != data.addresseeUid &&
+        data.participantUids is list &&
+        data.participantUids.size() == 2 &&
+        data.requesterUid in data.participantUids &&
+        data.addresseeUid in data.participantUids &&
+        data.status in ['pending', 'accepted'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFollow(data) {
+      return data.keys().hasAll(['followId', 'followerUid', 'targetType', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['followId', 'followerUid', 'targetType', 'targetId', 'createdAt']) &&
+        data.followId is string && data.followId.size() <= 300 && data.followId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.followerUid) &&
+        data.targetType in ['user', 'org'] &&
+        isValidId(data.targetId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidJob(data) {
+      return data.keys().hasAll([
+          'jobId', 'orgId', 'orgName', 'title', 'department',
+          'location', 'experienceRequired', 'description',
+          'createdByUid', 'isPublic', 'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'jobId', 'orgId', 'orgName', 'title', 'department',
+          'location', 'specialty', 'experienceRequired', 'description',
+          'applicationLink', 'createdByUid', 'isPublic', 'isActive',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.jobId) &&
+        isValidId(data.orgId) &&
+        data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 140 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 100 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 140 &&
+        isOptionalString(data, 'specialty', 100) &&
+        data.experienceRequired is string && data.experienceRequired.size() >= 1 && data.experienceRequired.size() <= 80 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 2500 &&
+        isOptionalString(data, 'applicationLink', 300) &&
+        isValidId(data.createdByUid) &&
+        data.isPublic is bool &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'notifId', 'recipientUid', 'actorUid', 'actorName', 'type',
+          'referenceId', 'referenceType', 'message', 'isRead', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'notifId', 'recipientUid', 'actorUid', 'actorName', 'type',
+          'referenceId', 'referenceType', 'message', 'isRead', 'createdAt'
+        ]) &&
+        isValidId(data.notifId) &&
+        isValidId(data.recipientUid) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 140 &&
+        data.type in ['connection_request', 'connection_accept', 'post_comment', 'post_like', 'job_posted', 'org_follow'] &&
+        isValidId(data.referenceId) &&
+        data.referenceType in ['post', 'profile', 'org', 'job', 'network'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
+        data.isRead is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reportId', 'reporterUid', 'targetType', 'targetId',
+          'targetLabel', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reportId', 'reporterUid', 'targetType', 'targetId',
+          'targetLabel', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.reportId) &&
+        isValidId(data.reporterUid) &&
+        data.targetType in ['post', 'user', 'org', 'job'] &&
+        isValidId(data.targetId) &&
+        data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 160 &&
+        data.reason is string && data.reason.size() >= 4 && data.reason.size() <= 500 &&
+        data.status in ['open', 'resolved', 'dismissed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['specialties', 'industries', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['specialties', 'industries', 'updatedByUid', 'updatedAt']) &&
+        data.specialties is list && data.specialties.size() <= 50 &&
+        (data.specialties.size() == 0 || data.specialties[0] is string) &&
+        data.industries is list && data.industries.size() <= 30 &&
+        (data.industries.size() == 0 || data.industries[0] is string) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Admins (Read own/admin only; writes denied from client)
+    // ------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Public Non-PII Profiles
+    // ------------------------------------------------------------------
+    match /profiles/{uid} {
+      allow get: if isValidId(uid) && (existing().isPublic == true || isOwner(uid) || isAdmin());
+      allow list: if existing().isPublic == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isValidProfile(incoming()) &&
+        incoming().uid == uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isValidProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().isActive == existing().isActive &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'accountType', 'isPublic', 'onboardingCompleted',
+              'photoUrl', 'coverUrl', 'headline', 'currentPosition',
+              'currentOrganization', 'specialty', 'subSpecialties',
+              'experienceYears', 'education', 'college', 'languages',
+              'about', 'achievements', 'surgeriesCount', 'proceduresCount',
+              'otherMetricsLabel', 'otherMetricsCount', 'skills',
+              'previousExperience', 'contactWebsite', 'age', 'gender',
+              'location', 'linkedinUrl', 'connectionsCount',
+              'followersCount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // Private PII Account Docs (Strictly Owner or Admin)
+    // ------------------------------------------------------------------
+    match /usersPrivate/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isValidUserPrivate(incoming()) &&
+        incoming().uid == uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().termsAccepted == true &&
+        incoming().isDeactivated == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isValidUserPrivate(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().email == existing().email &&
+            incoming().isDeactivated == existing().isDeactivated &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'emailVerified', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // Organizations & Subcollections
+    // ------------------------------------------------------------------
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (existing().isPublic == true || isOrgAdmin(orgId) || isAdmin());
+      allow list: if existing().isPublic == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().orgId == orgId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().followersCount == 0 &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/organizations/$(orgId)/admins/$(request.auth.uid));
+      allow update: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().orgId == existing().orgId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOrgAdmin(orgId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'industry', 'description', 'location', 'website',
+              'logoUrl', 'coverUrl', 'isPublic', 'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
+            (
+              (incoming().followersCount == existing().followersCount + 1 &&
+                existsAfter(/databases/$(database)/documents/organizations/$(orgId)/followers/$(request.auth.uid))) ||
+              (incoming().followersCount == existing().followersCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/organizations/$(orgId)/followers/$(request.auth.uid)))
+            )
+          )
+        );
+      allow delete: if isValidId(orgId) && (isOrgAdmin(orgId) || isAdmin());
+
+      match /admins/{memberUid} {
+        allow get: if isValidId(orgId) && isValidId(memberUid) && isSignedIn();
+        allow list: if isSignedIn() && existing().orgId == orgId;
+        allow create: if isVerifiedUser() &&
+          isValidId(orgId) &&
+          isValidId(memberUid) &&
+          isValidOrgAdmin(incoming()) &&
+          incoming().orgId == orgId &&
+          incoming().memberUid == memberUid &&
+          incoming().addedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (
+            (incoming().role == 'owner' && memberUid == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid) ||
+            isOrgAdmin(orgId) ||
+            isAdmin()
+          );
+        allow update: if isValidId(orgId) && isValidId(memberUid) && isValidOrgAdmin(incoming()) &&
+          (isAdmin() || get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid) &&
+          incoming().orgId == existing().orgId &&
+          incoming().memberUid == existing().memberUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+        allow delete: if isValidId(orgId) && isValidId(memberUid) &&
+          (isAdmin() || get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid);
+      }
+
+      match /followers/{followerUid} {
+        allow get: if isValidId(orgId) && isValidId(followerUid) && isSignedIn() &&
+          (isOwner(followerUid) || isOrgAdmin(orgId) || isAdmin());
+        allow list: if isSignedIn() && (isOrgAdmin(orgId) || isAdmin() || existing().followerUid == request.auth.uid);
+        allow create: if isVerifiedUser() &&
+          isValidId(orgId) &&
+          isValidId(followerUid) &&
+          isValidOrgFollower(incoming()) &&
+          incoming().orgId == orgId &&
+          incoming().followerUid == followerUid &&
+          incoming().followerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/organizations/$(orgId));
+        allow update: if false;
+        allow delete: if isValidId(orgId) && isValidId(followerUid) && (isOwner(followerUid) || isAdmin());
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Posts, Likes & Comments
+    // ------------------------------------------------------------------
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (existing().isPublic == true || isOwner(existing().authorUid) || isAdmin());
+      allow list: if existing().isPublic == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().postId == postId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().likesCount == 0 &&
+        incoming().commentsCount == 0 &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().authorAccountType != 'org' ||
+          (('orgId' in incoming()) && isValidId(incoming().orgId) && isOrgAdmin(incoming().orgId))
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().postId == existing().postId &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().authorUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'hashtags', 'isPublic', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            (
+              (incoming().likesCount == existing().likesCount + 1 &&
+                existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))) ||
+              (incoming().likesCount == existing().likesCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+            )
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
+            incoming().commentsCount == existing().commentsCount + 1
+          )
+        );
+      allow delete: if isValidId(postId) &&
+        (isOwner(existing().authorUid) || (('orgId' in existing()) && isValidId(existing().orgId) && isOrgAdmin(existing().orgId)) || isAdmin());
+
+      match /likes/{likerUid} {
+        allow get: if isValidId(postId) && isValidId(likerUid) && isSignedIn() && (isOwner(likerUid) || isAdmin());
+        allow list: if isSignedIn() && (existing().likerUid == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(likerUid) &&
+          isValidPostLike(incoming()) &&
+          incoming().postId == postId &&
+          incoming().likerUid == likerUid &&
+          incoming().likerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(likerUid) && (isOwner(likerUid) || isAdmin());
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId);
+        allow list: if existing().postId == postId;
+        allow create: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidPostComment(incoming()) &&
+          incoming().postId == postId &&
+          incoming().commentId == commentId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(commentId) &&
+          (isOwner(existing().authorUid) || isAdmin());
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Mutual Connections (Strictly scoped to the 2 participants or Admin)
+    // ------------------------------------------------------------------
+    match /connections/{connectionId} {
+      allow get: if isValidId(connectionId) && isSignedIn() &&
+        (request.auth.uid in existing().participantUids || isAdmin());
+      allow list: if isSignedIn() &&
+        (request.auth.uid in existing().participantUids || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(connectionId) &&
+        isValidConnection(incoming()) &&
+        incoming().connectionId == connectionId &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(connectionId) &&
+        isValidConnection(incoming()) &&
+        incoming().connectionId == existing().connectionId &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().addresseeUid == existing().addresseeUid &&
+        incoming().participantUids == existing().participantUids &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'pending' &&
+            existing().addresseeUid == request.auth.uid &&
+            incoming().status == 'accepted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(connectionId) && isSignedIn() &&
+        (request.auth.uid in existing().participantUids || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // Follows (One-way)
+    // ------------------------------------------------------------------
+    match /follows/{followId} {
+      allow get: if isValidId(followId) && isSignedIn() &&
+        (existing().followerUid == request.auth.uid || existing().targetId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().followerUid == request.auth.uid || existing().targetId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(followId) &&
+        isValidFollow(incoming()) &&
+        incoming().followId == followId &&
+        incoming().followerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(followId) && isSignedIn() && (isOwner(existing().followerUid) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // Healthcare Job Listings
+    // ------------------------------------------------------------------
+    match /jobs/{jobId} {
+      allow get: if isValidId(jobId) && (existing().isPublic == true || isOrgAdmin(existing().orgId) || isAdmin());
+      allow list: if existing().isPublic == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(jobId) &&
+        isValidJob(incoming()) &&
+        incoming().jobId == jobId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/organizations/$(incoming().orgId)) &&
+        (isOrgAdmin(incoming().orgId) || isAdmin());
+      allow update: if isVerifiedUser() &&
+        isValidId(jobId) &&
+        isValidJob(incoming()) &&
+        incoming().jobId == existing().jobId &&
+        incoming().orgId == existing().orgId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOrgAdmin(existing().orgId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'department', 'location', 'specialty',
+              'experienceRequired', 'description', 'applicationLink',
+              'isPublic', 'isActive', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(jobId) && (isOrgAdmin(existing().orgId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // Notifications (Recipient-scoped private reads)
+    // ------------------------------------------------------------------
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() &&
+        (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().recipientUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().notifId == notifId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().isRead == false &&
+        incoming().createdAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().notifId == existing().notifId &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().actorUid == existing().actorUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().recipientUid) &&
+            incoming().isRead == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          )
+        );
+      allow delete: if isValidId(notifId) && isSignedIn() &&
+        (isOwner(existing().recipientUid) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // Moderation Reports (Creator reads own; Admin manages all)
+    // ------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() &&
+        (isOwner(existing().reporterUid) || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().reportId == reportId &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        existing().status == 'open' &&
+        incoming().reportId == existing().reportId &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Platform Settings (Public Read, Admin Write)
+    // ------------------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

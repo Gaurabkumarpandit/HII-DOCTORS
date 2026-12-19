@@ -1,0 +1,174 @@
+export type AccountType = 'doctor' | 'user';
+export type AuthorAccountType = 'doctor' | 'user' | 'org';
+export type ConnectionStatus = 'pending' | 'accepted';
+export type ReportStatus = 'open' | 'resolved' | 'dismissed';
+export type ReportTargetType = 'post' | 'user' | 'org' | 'job';
+export type NotificationType =
+  | 'connection_request'
+  | 'connection_accept'
+  | 'post_comment'
+  | 'post_like'
+  | 'job_posted'
+  | 'org_follow';
+export type ReferenceType = 'post' | 'profile' | 'org' | 'job' | 'network';
+
+export interface PublicProfile {
+  uid: string;
+  name: string;
+  accountType: AccountType;
+  isPublic: boolean;
+  isActive: boolean;
+  onboardingCompleted: boolean;
+  photoUrl?: string;
+  coverUrl?: string;
+  headline?: string;
+  currentPosition?: string;
+  currentOrganization?: string;
+  specialty?: string;
+  subSpecialties?: string[];
+  experienceYears?: number;
+  education?: string;
+  college?: string;
+  languages?: string[];
+  about?: string;
+  achievements?: string;
+  surgeriesCount?: number;
+  proceduresCount?: number;
+  otherMetricsLabel?: string;
+  otherMetricsCount?: number;
+  skills?: string[];
+  previousExperience?: string[];
+  contactWebsite?: string;
+  age?: number;
+  gender?: string;
+  location?: string;
+  linkedinUrl?: string;
+  connectionsCount?: number;
+  followersCount?: number;
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+  isSeed?: boolean;
+}
+
+export interface Organization {
+  orgId: string;
+  name: string;
+  industry: string;
+  description: string;
+  location: string;
+  website?: string;
+  logoUrl?: string;
+  coverUrl?: string;
+  ownerUid: string;
+  followersCount: number;
+  isPublic: boolean;
+  isActive: boolean;
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+  isSeed?: boolean;
+}
+
+export interface PostComment {
+  commentId: string;
+  postId: string;
+  authorUid: string;
+  authorName: string;
+  authorHeadline?: string;
+  authorPhotoUrl?: string;
+  content: string;
+  createdAt?: string | number | { toDate?: () => Date };
+}
+
+export interface FeedPost {
+  postId: string;
+  authorUid: string;
+  authorName: string;
+  authorHeadline?: string;
+  authorPhotoUrl?: string;
+  authorAccountType: AuthorAccountType;
+  orgId?: string;
+  orgName?: string;
+  content: string;
+  imageUrl?: string;
+  hashtags?: string[];
+  likesCount: number;
+  commentsCount: number;
+  isPublic: boolean;
+  isActive: boolean;
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+  isSeed?: boolean;
+}
+
+export interface ConnectionRecord {
+  connectionId: string;
+  requesterUid: string;
+  addresseeUid: string;
+  participantUids: string[];
+  status: ConnectionStatus;
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+}
+
+export interface JobListing {
+  jobId: string;
+  orgId: string;
+  orgName: string;
+  title: string;
+  department: string;
+  location: string;
+  specialty?: string;
+  experienceRequired: string;
+  description: string;
+  applicationLink?: string;
+  createdByUid: string;
+  isPublic: boolean;
+  isActive: boolean;
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+  isSeed?: boolean;
+}
+
+export interface AppNotification {
+  notifId: string;
+  recipientUid: string;
+  actorUid: string;
+  actorName: string;
+  type: NotificationType;
+  referenceId: string;
+  referenceType: ReferenceType;
+  message: string;
+  isRead: boolean;
+  createdAt?: string | number | { toDate?: () => Date };
+}
+
+export interface ModerationReport {
+  reportId: string;
+  reporterUid: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  targetLabel: string;
+  reason: string;
+  status: ReportStatus;
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+}
+
+export interface PlatformSettings {
+  specialties: string[];
+  industries: string[];
+}
+
+export type AppView =
+  | 'landing'
+  | 'onboarding'
+  | 'feed'
+  | 'network'
+  | 'search'
+  | 'organizations'
+  | 'org-detail'
+  | 'jobs'
+  | 'profile'
+  | 'notifications'
+  | 'settings'
+  | 'admin';

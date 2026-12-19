@@ -1,0 +1,316 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Public Profile",
+      "description": "Public non-PII profile for healthcare professionals and general users. All professional details are self-declared.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "accountType": { "type": "string", "enum": ["doctor", "user"] },
+        "isPublic": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "headline": { "type": "string", "maxLength": 160 },
+        "currentPosition": { "type": "string", "maxLength": 120 },
+        "currentOrganization": { "type": "string", "maxLength": 140 },
+        "specialty": { "type": "string", "maxLength": 100 },
+        "subSpecialties": { "type": "array" },
+        "experienceYears": { "type": "number" },
+        "education": { "type": "string", "maxLength": 200 },
+        "college": { "type": "string", "maxLength": 160 },
+        "languages": { "type": "array" },
+        "about": { "type": "string", "maxLength": 2000 },
+        "achievements": { "type": "string", "maxLength": 1000 },
+        "surgeriesCount": { "type": "number" },
+        "proceduresCount": { "type": "number" },
+        "otherMetricsLabel": { "type": "string", "maxLength": 80 },
+        "otherMetricsCount": { "type": "number" },
+        "skills": { "type": "array" },
+        "previousExperience": { "type": "array" },
+        "contactWebsite": { "type": "string", "maxLength": 300 },
+        "age": { "type": "number" },
+        "gender": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 120 },
+        "linkedinUrl": { "type": "string", "maxLength": 300 },
+        "connectionsCount": { "type": "number" },
+        "followersCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "accountType", "isPublic", "isActive", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "Private User Account Data",
+      "description": "Isolated PII document accessible only to the owning user or platform admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "termsAccepted": { "type": "boolean" },
+        "emailVerified": { "type": "boolean" },
+        "isDeactivated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "termsAccepted", "emailVerified", "isDeactivated", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Healthcare Organization",
+      "description": "Public page for hospitals, clinics, pharma, medtech, labs, and medical colleges.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "industry": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "location": { "type": "string", "maxLength": 160 },
+        "website": { "type": "string", "maxLength": 300 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followersCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "industry", "description", "location", "ownerUid", "followersCount", "isPublic", "isActive", "createdAt", "updatedAt"]
+    },
+    "OrgAdmin": {
+      "title": "Organization Admin Membership",
+      "description": "Controls who can edit an organization page, post updates, and list jobs.",
+      "type": "object",
+      "properties": {
+        "memberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "addedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUid", "orgId", "role", "addedByUid", "createdAt"]
+    },
+    "OrgFollower": {
+      "title": "Organization Follower",
+      "description": "Tracks users following an organization.",
+      "type": "object",
+      "properties": {
+        "followerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerUid", "orgId", "createdAt"]
+    },
+    "Post": {
+      "title": "Social Feed Post",
+      "description": "Public text and optional image update authored by a user or organization.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 140 },
+        "authorHeadline": { "type": "string", "maxLength": 180 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "authorAccountType": { "type": "string", "enum": ["doctor", "user", "org"] },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "orgName": { "type": "string", "maxLength": 140 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "hashtags": { "type": "array" },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorUid", "authorName", "authorAccountType", "content", "likesCount", "commentsCount", "isPublic", "isActive", "createdAt", "updatedAt"]
+    },
+    "PostLike": {
+      "title": "Post Like",
+      "description": "Single like record per user per post.",
+      "type": "object",
+      "properties": {
+        "likerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["likerUid", "postId", "createdAt"]
+    },
+    "PostComment": {
+      "title": "Post Comment",
+      "description": "Comment on a feed post.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 140 },
+        "authorHeadline": { "type": "string", "maxLength": 180 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "postId", "authorUid", "authorName", "content", "createdAt"]
+    },
+    "Connection": {
+      "title": "Mutual Connection",
+      "description": "Mutual connection request or accepted link between two users.",
+      "type": "object",
+      "properties": {
+        "connectionId": { "type": "string", "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "addresseeUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["connectionId", "requesterUid", "addresseeUid", "participantUids", "status", "createdAt", "updatedAt"]
+    },
+    "Follow": {
+      "title": "Follow Relationship",
+      "description": "One-way follow of a user or organization.",
+      "type": "object",
+      "properties": {
+        "followId": { "type": "string", "maxLength": 300, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["user", "org"] },
+        "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followId", "followerUid", "targetType", "targetId", "createdAt"]
+    },
+    "JobListing": {
+      "title": "Healthcare Job Listing",
+      "description": "Job openings posted by organization admins.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgName": { "type": "string", "maxLength": 140 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "department": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 140 },
+        "specialty": { "type": "string", "maxLength": 100 },
+        "experienceRequired": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "applicationLink": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobId", "orgId", "orgName", "title", "department", "location", "experienceRequired", "description", "createdByUid", "isPublic", "isActive", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "User Notification",
+      "description": "Private notification feed for an individual user.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 140 },
+        "type": { "type": "string", "enum": ["connection_request", "connection_accept", "post_comment", "post_like", "job_posted", "org_follow"] },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "referenceType": { "type": "string", "enum": ["post", "profile", "org", "job", "network"] },
+        "message": { "type": "string", "maxLength": 300 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "recipientUid", "actorUid", "actorName", "type", "referenceId", "referenceType", "message", "isRead", "createdAt"]
+    },
+    "Report": {
+      "title": "Moderation Report",
+      "description": "User-submitted report flagging content or profiles for admin moderation.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["post", "user", "org", "job"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 160 },
+        "reason": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "reporterUid", "targetType", "targetId", "targetLabel", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "Platform Taxonomy Settings",
+      "description": "Admin-managed specialties and organization industry categories.",
+      "type": "object",
+      "properties": {
+        "specialties": { "type": "array" },
+        "industries": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["specialties", "industries", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{uid}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Public non-PII profiles for doctors and general users."
+    },
+    "/usersPrivate/{uid}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated PII document readable only by owner or admin."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Public healthcare organization pages."
+    },
+    "/organizations/{orgId}/admins/{memberUid}": {
+      "schema": { "$ref": "#/entities/OrgAdmin" },
+      "description": "Organization admin membership subcollection."
+    },
+    "/organizations/{orgId}/followers/{followerUid}": {
+      "schema": { "$ref": "#/entities/OrgFollower" },
+      "description": "Organization followers subcollection."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Public feed posts."
+    },
+    "/posts/{postId}/likes/{likerUid}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Post likes subcollection."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Post comments subcollection."
+    },
+    "/connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/Connection" },
+      "description": "Mutual connection records between two users."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "One-way follow records."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/JobListing" },
+      "description": "Public healthcare job listings."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private notifications scoped strictly to recipient."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Content/user moderation reports for admins."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Admin-managed platform categories."
+    }
+  }
+}

@@ -1,0 +1,433 @@
+import { useState } from 'react';
+import { ExternalLink, Flag, Globe, MapPin, Pencil } from 'lucide-react';
+import type { ConnectionRecord, FeedPost, PostComment, PublicProfile, ReportTargetType } from '../types';
+import { Avatar } from './Avatar';
+import { PostCard } from './FeedView';
+
+interface ProfileViewProps {
+  profile: PublicProfile;
+  isOwnProfile: boolean;
+  isSignedIn: boolean;
+  currentUid: string | null;
+  isAdmin: boolean;
+  connection: ConnectionRecord | null;
+  isFollowing: boolean;
+  authoredPosts: FeedPost[];
+  connections: PublicProfile[];
+  likedPostIds: Set<string>;
+  commentsByPost: Record<string, PostComment[]>;
+  onEditProfile: () => void;
+  onConnect: (targetUid: string) => void;
+  onAcceptConnection: (conn: ConnectionRecord) => void;
+  onToggleFollow: (targetUid: string) => void;
+  onToggleLike: (post: FeedPost) => void;
+  onLoadComments: (postId: string) => void;
+  onAddComment: (post: FeedPost, content: string) => Promise<void>;
+  onDeletePost: (postId: string) => void;
+  onOpenProfile: (uid: string) => void;
+  onOpenOrg: (orgId: string) => void;
+  onReport: (targetType: ReportTargetType, targetId: string, label: string) => void;
+}
+
+export function ProfileView({
+  profile,
+  isOwnProfile,
+  isSignedIn,
+  currentUid,
+  isAdmin,
+  connection,
+  isFollowing,
+  authoredPosts,
+  connections,
+  likedPostIds,
+  commentsByPost,
+  onEditProfile,
+  onConnect,
+  onAcceptConnection,
+  onToggleFollow,
+  onToggleLike,
+  onLoadComments,
+  onAddComment,
+  onDeletePost,
+  onOpenProfile,
+  onOpenOrg,
+  onReport,
+}: ProfileViewProps) {
+  const [activeTab, setActiveTab] = useState<'posts' | 'about' | 'connections'>('about');
+
+  const isDoctor = profile.accountType === 'doctor';
+  const hasMetrics =
+    isDoctor &&
+    (profile.surgeriesCount !== undefined ||
+      profile.proceduresCount !== undefined ||
+      profile.otherMetricsCount !== undefined);
+
+  const renderConnectionButton = () => {
+    if (isOwnProfile) {
+      return (
+        <button
+          type="button"
+          onClick={onEditProfile}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#0F172A] hover:bg-[#F4F7FB] cursor-pointer whitespace-nowrap"
+        >
+          <Pencil className="w-4 h-4" aria-hidden="true" />
+          Edit Profile
+        </button>
+      );
+    }
+
+    let connectBtn = (
+      <button
+        type="button"
+        onClick={() => onConnect(profile.uid)}
+        className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
+      >
+        Connect
+      </button>
+    );
+
+    if (connection?.status === 'accepted') {
+      connectBtn = (
+        <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#334155] text-sm font-medium whitespace-nowrap">
+          Connected
+        </span>
+      );
+    } else if (connection?.status === 'pending' && connection.requesterUid === currentUid) {
+      connectBtn = (
+        <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#475569] text-sm font-medium whitespace-nowrap">
+          Request Sent
+        </span>
+      );
+    } else if (connection?.status === 'pending' && connection.addresseeUid === currentUid) {
+      connectBtn = (
+        <button
+          type="button"
+          onClick={() => onAcceptConnection(connection)}
+          className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
+        >
+          Accept Request
+        </button>
+      );
+    }
+
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {connectBtn}
+        <button
+          type="button"
+          onClick={() => onToggleFollow(profile.uid)}
+          className={`px-4 py-2 rounded-lg text-sm font-medium border cursor-pointer whitespace-nowrap ${
+            isFollowing
+              ? 'border-[#0B5ED7] bg-[#EBF3FE] text-[#0B5ED7]'
+              : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F4F7FB]'
+          }`}
+        >
+          {isFollowing ? 'Following' : 'Follow'}
+        </button>
+        {isSignedIn && (
+          <button
+            type="button"
+            aria-label={`Report ${profile.name}`}
+            onClick={() => onReport('user', profile.uid, profile.name)}
+            className="p-2 rounded-lg border border-[#DCE4EE] text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+          >
+            <Flag className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-6 lg:py-8 space-y-6">
+      {/* Header Card */}
+      <section className="bg-white border border-[#DCE4EE] rounded-xl overflow-hidden">
+        <div className="h-36 sm:h-48 bg-[#E2EBF6] relative overflow-hidden">
+          {profile.coverUrl && (
+            <img
+              src={profile.coverUrl}
+              alt={`${profile.name} cover`}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          )}
+        </div>
+
+        <div className="px-6 pb-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 relative z-10 mb-4">
+            <Avatar
+              src={profile.photoUrl}
+              name={profile.name}
+              size="xl"
+              className="ring-4 ring-white"
+            />
+            <div className="pb-1">{renderConnectionButton()}</div>
+          </div>
+
+          <h1 className="font-display text-2xl font-bold text-[#0F172A]">{profile.name}</h1>
+          {profile.headline && (
+            <p className="text-base text-[#334155] mt-1">{profile.headline}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#64748B] mt-2">
+            <span>{isDoctor ? 'Healthcare Professional' : 'General User'}</span>
+            {profile.specialty && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{profile.specialty}</span>
+              </>
+            )}
+            {profile.experienceYears !== undefined && isDoctor && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{profile.experienceYears} years experience</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{connections.length || profile.connectionsCount || 0} connections</span>
+            <span aria-hidden="true">·</span>
+            <span>Self-declared</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#475569] mt-3">
+            {profile.location && (
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#64748B]" aria-hidden="true" />
+                {profile.location}
+              </span>
+            )}
+            {profile.contactWebsite && (
+              <a
+                href={profile.contactWebsite}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[#0B5ED7] hover:underline"
+              >
+                <Globe className="w-4 h-4" aria-hidden="true" />
+                Website
+              </a>
+            )}
+            {profile.linkedinUrl && (
+              <a
+                href={profile.linkedinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[#0B5ED7] hover:underline"
+              >
+                <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                LinkedIn Profile
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div role="tablist" aria-label="Profile sections" className="flex items-center gap-6 px-6 border-t border-[#DCE4EE]">
+          {[
+            { id: 'about', label: 'About & Details' },
+            { id: 'posts', label: `Posts (${authoredPosts.length})` },
+            { id: 'connections', label: `Connections (${connections.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id as 'about' | 'posts' | 'connections')}
+              className={`py-3.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === tab.id
+                  ? 'border-[#0B5ED7] text-[#0B5ED7]'
+                  : 'border-transparent text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {activeTab === 'about' && (
+        <div className="space-y-5">
+          {/* Clinical Metrics (self-reported) */}
+          {hasMetrics && (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+                <h2 className="font-display text-lg font-semibold text-[#0F172A]">
+                  Clinical Volume
+                </h2>
+                <span className="text-xs text-[#64748B]">Self-reported · Not externally verified</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                {profile.surgeriesCount !== undefined && (
+                  <div>
+                    <p className="font-mono text-2xl font-medium text-[#0F172A] tabular-nums">
+                      {profile.surgeriesCount.toLocaleString()}
+                    </p>
+                    <p className="text-sm text-[#475569] mt-0.5">Surgeries performed (self-reported)</p>
+                  </div>
+                )}
+                {profile.proceduresCount !== undefined && (
+                  <div>
+                    <p className="font-mono text-2xl font-medium text-[#0F172A] tabular-nums">
+                      {profile.proceduresCount.toLocaleString()}
+                    </p>
+                    <p className="text-sm text-[#475569] mt-0.5">Procedures performed (self-reported)</p>
+                  </div>
+                )}
+                {profile.otherMetricsCount !== undefined && (
+                  <div>
+                    <p className="font-mono text-2xl font-medium text-[#0F172A] tabular-nums">
+                      {profile.otherMetricsCount.toLocaleString()}
+                    </p>
+                    <p className="text-sm text-[#475569] mt-0.5">
+                      {profile.otherMetricsLabel || 'Cases reviewed'} (self-reported)
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* About */}
+          <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold text-[#0F172A]">About</h2>
+            <p className="text-sm text-[#334155] leading-relaxed">
+              {profile.about || 'No bio added yet.'}
+            </p>
+            {!isDoctor && (profile.age || profile.gender) && (
+              <p className="text-sm text-[#64748B] pt-2 border-t border-[#EEF3F8]">
+                {profile.age ? `Age ${profile.age}` : ''}
+                {profile.age && profile.gender ? ' · ' : ''}
+                {profile.gender || ''}
+              </p>
+            )}
+            {profile.achievements && (
+              <div className="pt-4 border-t border-[#EEF3F8]">
+                <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Achievements & Awards</h3>
+                <p className="text-sm text-[#475569] leading-relaxed">{profile.achievements}</p>
+              </div>
+            )}
+          </section>
+
+          {/* Doctor Credentials & Experience */}
+          {isDoctor && (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-6">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-3">
+                  Experience
+                </h2>
+                <div className="space-y-3 text-sm">
+                  {(profile.currentPosition || profile.currentOrganization) && (
+                    <div className="pb-3 border-b border-[#EEF3F8]">
+                      <p className="font-semibold text-[#0F172A]">{profile.currentPosition || 'Clinician'}</p>
+                      <p className="text-[#475569]">
+                        {profile.currentOrganization} · Current
+                      </p>
+                    </div>
+                  )}
+                  {(profile.previousExperience ?? []).map((item, idx) => (
+                    <p key={idx} className="text-[#475569]">{item}</p>
+                  ))}
+                </div>
+              </div>
+
+              {(profile.education || profile.college) && (
+                <div className="pt-4 border-t border-[#EEF3F8]">
+                  <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-2">
+                    Education (self-declared)
+                  </h2>
+                  <p className="text-sm font-semibold text-[#0F172A]">{profile.education}</p>
+                  <p className="text-sm text-[#475569]">{profile.college}</p>
+                </div>
+              )}
+
+              {(profile.subSpecialties?.length || profile.skills?.length || profile.languages?.length) ? (
+                <div className="pt-4 border-t border-[#EEF3F8] grid grid-cols-1 sm:grid-cols-2 gap-6 text-sm">
+                  {profile.subSpecialties && profile.subSpecialties.length > 0 && (
+                    <div>
+                      <h3 className="font-semibold text-[#0F172A] mb-1">Sub-specialties</h3>
+                      <p className="text-[#475569]">{profile.subSpecialties.join(' · ')}</p>
+                    </div>
+                  )}
+                  {profile.skills && profile.skills.length > 0 && (
+                    <div>
+                      <h3 className="font-semibold text-[#0F172A] mb-1">Skills & Expertise</h3>
+                      <p className="text-[#475569]">{profile.skills.join(' · ')}</p>
+                    </div>
+                  )}
+                  {profile.languages && profile.languages.length > 0 && (
+                    <div>
+                      <h3 className="font-semibold text-[#0F172A] mb-1">Languages Spoken</h3>
+                      <p className="text-[#475569]">{profile.languages.join(' · ')}</p>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </section>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'posts' && (
+        <div className="space-y-5">
+          {authoredPosts.length === 0 ? (
+            <div className="bg-white border border-[#DCE4EE] rounded-xl p-10 text-center">
+              <p className="text-sm text-[#64748B]">
+                {isOwnProfile
+                  ? 'You have no posts yet — share an update from the Feed.'
+                  : `${profile.name} hasn’t shared any posts yet.`}
+              </p>
+            </div>
+          ) : (
+            authoredPosts.map((post) => (
+              <PostCard
+                key={post.postId}
+                post={post}
+                isLiked={likedPostIds.has(post.postId)}
+                comments={commentsByPost[post.postId] ?? []}
+                isSignedIn={isSignedIn}
+                currentUid={currentUid}
+                isAdmin={isAdmin}
+                onToggleLike={onToggleLike}
+                onLoadComments={onLoadComments}
+                onAddComment={onAddComment}
+                onDeletePost={onDeletePost}
+                onOpenProfile={onOpenProfile}
+                onOpenOrg={onOpenOrg}
+                onHashtagClick={() => {}}
+                onReport={onReport}
+              />
+            ))
+          )}
+        </div>
+      )}
+
+      {activeTab === 'connections' && (
+        <section className="bg-white border border-[#DCE4EE] rounded-xl p-6">
+          <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-4">Connections</h2>
+          {connections.length === 0 ? (
+            <p className="text-sm text-[#64748B]">No connections listed yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {connections.map((conn) => (
+                <button
+                  key={conn.uid}
+                  type="button"
+                  onClick={() => onOpenProfile(conn.uid)}
+                  className="flex items-center gap-3 p-3 rounded-lg border border-[#EEF3F8] hover:border-[#CBD5E1] text-left cursor-pointer"
+                >
+                  <Avatar src={conn.photoUrl} name={conn.name} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#0F172A] truncate">{conn.name}</p>
+                    <p className="text-xs text-[#64748B] truncate">
+                      {conn.headline || conn.specialty || conn.location || 'Member'}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "HIIDOCTORS",
+  "description": "Professional healthcare networking platform connecting doctors, healthcare professionals, general users, and healthcare organizations through self-declared profiles, institutional pages, and industry updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

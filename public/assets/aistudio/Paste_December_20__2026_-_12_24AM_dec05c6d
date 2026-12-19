@@ -1,0 +1,433 @@
+HIIDOCTORS – Professional Healthcare Networking Platform (LinkedIn for Healthcare)
+
+Overview:
+HIIDOCTORS is a full-stack, responsive web platform for professional networking in the healthcare ecosystem. It is designed to connect doctors, healthcare professionals, patients/general users, and healthcare organizations (hospitals, clinics, pharma, medtech companies, medical colleges, etc.) through a LinkedIn-like interface. The platform focuses on professional profiles and networking, without becoming a healthcare service marketplace. All professional details are self-declared; there is no formal credential verification or trust badges.
+
+Main User Roles:
+
+Healthcare Professional (Doctor) – creates a detailed professional profile.
+Patient/General User – creates a simple personal profile.
+Organization (Hospital, Clinic, Pharma, etc.) – creates a business page managed by one or more admin user accounts.
+Admin – platform administrator with global management controls (user/content moderation, organization management, etc.).
+Tech Stack (Recommended):
+
+Frontend: React.js with functional components and hooks. Use Tailwind CSS for styling and responsive design (mobile-first, 12-column grid).
+Backend: Node.js with Express.js.
+Database: MySQL (relational) for users, profiles, posts, connections, etc. (NoSQL could work, but SQL suits relational social data better for joins and queries.)
+Authentication: Secure sessions with HTTP-only cookies (or carefully implemented JWT in cookies). Use bcrypt for password hashing. Implement email verification on registration (distinct from credential verification).
+Image/File Storage: Cloudinary or AWS S3 for profile images, post images, etc.
+Deployment: Frontend on Vercel or Netlify; backend on Render, Heroku, or AWS Elastic Beanstalk. CI/CD via GitHub Actions.
+Testing: Jest (or Mocha/Chai) for backend unit tests; React Testing Library + Jest for frontend; optional Cypress for end-to-end tests.
+Environment: Use .env for config (database URI, JWT secret, cloudinary keys, etc.).
+General Principles:
+
+MVP features only; no scope creep. Exclude appointment booking, telemedicine, AI diagnosis, etc. Focus on networking and content.
+Self-declared professional info with clear disclaimers; do not invent any medical verification.
+Accessibility: adhere to WCAG basics (alt text on images, ARIA labels on interactive elements).
+Privacy: GDPR-like controls (users can edit/delete their data, etc.).
+Security: Validate inputs, use HTTPS, protect against injection/CSRF/XSS. Rate-limit critical endpoints.
+1. User Registration & Onboarding
+Landing Page: Upon visiting (or opening the app), user sees two options: “I’m a Healthcare Professional” or “I’m a Patient/General User”. Clicking one leads to the signup form for that type.
+
+Registration Form (common fields):
+
+Name (required)
+Email (required)
+Password (required, with strength check)
+Account Type (either “Healthcare Professional” or “General User”) – may be pre-selected from the landing choice.
+(Optional) Profile Photo (upload).
+ Agree to Terms of Service & Privacy Policy (must check).
+Healthcare Professional Onboarding:
+After basic signup, present a multi-step profile creation form:
+
+Step 1 – Professional Info:
+Professional Headline (e.g. “Cardiologist at ABC Hospital”)
+Current Position (title) & Current Organization (text or select from existing orgs)
+Medical Specialty & Sub-specialties (multi-select tags; we can seed common specialties).
+Years of Experience (numeric or range selection).
+Educational Qualifications (free text, e.g. “MBBS, MS – AIIMS”).
+Medical College/University (free text).
+Languages Spoken (multi-select or free text).
+Step 2 – Additional Details:
+About/Bio (text area, optional).
+Achievements or Awards (text, optional).
+Clinical Metrics (optional self-reported fields, only for applicable specialties): e.g. “Surgeries performed”, “Procedures performed”, etc. (Numeric fields, labeled “self-reported”). These fields should appear only if relevant specialty is selected (e.g. a surgeon sees “Number of surgeries performed”).
+Upload Profile Picture (if not done during signup) and Cover Photo (optional).
+Step 3 – Review & Confirm: Show a summary of entered info; allow editing. Submit to complete registration.
+Patient/General User Onboarding:
+
+Simple profile creation: Name, optional profile photo, age, optional gender, location (city/state), optional LinkedIn URL (paste link).
+This user type does not fill medical specialty or qualification fields.
+Email Verification:
+Send a verification email on signup. Must verify email to access full features. (Not professional verification; just confirm the email belongs to user.)
+
+2. Profiles & Public Pages
+Doctor/Professional Profile Page:
+A LinkedIn-style profile. Includes:
+
+Profile photo, cover image.
+Name, professional headline.
+Specialty, sub-specialties, experience.
+Current and previous organizations (with time periods, if provided).
+Education (degrees, colleges).
+Clinical metrics (if any) shown as “X surgeries (self-reported)”.
+About/Bio section.
+Skills/Expertise tags.
+Contact info fields (optional: phone, email, website) visible only if user added them.
+Tabs or sections for “Posts”, “Activity”, and “Connections”.
+“Connect” button (if not already connected), or “Message” (future), or “Following”.
+If a General User views it, they can see all above but “Connect” might say “Connect” or “Follow” (depending on design).
+General User Profile Page:
+
+Profile photo, cover optional.
+Name, basic info (age, location).
+LinkedIn URL as a link if provided.
+About section (if provided).
+Connections and posts sections (though general users may rarely post about healthcare).
+“Connect” or “Follow” button for other users.
+Business/Organization Page:
+Entities for hospitals, clinics, pharma, startups, medical colleges, diagnostic labs, device companies, etc.
+
+Created by a user account with “organization admin” role.
+Page fields: Logo, cover image, Organization name, industry/category, description, location(s), website, contact info.
+Tabs: “About”, “Jobs”, “Posts/Updates”, “Followers”.
+Followers can follow (like LinkedIn company).
+Organization admin can post updates (like company news), and create job listings.
+Example UI copy: “Happening at [Org]” for post input, “About [Org]”, “Open Positions”.
+User Connections & Follow:
+
+Connections (Mutual): Healthcare professionals and general users can send connection requests to each other. Once accepted, both are listed as connections.
+Following (One-way): Users and organizations can be followed without mutual acceptance. (By default, clicking “Connect” sends mutual request; “Follow” is one-way). Consider combining with “Connect” for simplicity: maybe all connections are mutual like LinkedIn, but allow following organizations straightforwardly.
+Suggested Connections: On “My Network” page, show suggested people/organizations based on specialty, location, etc.
+3. Social Feed & Content
+Homepage/Feed:
+
+A LinkedIn-style feed showing posts from connections and followed organizations. Possibly also trending posts from the wider network.
+UI: on larger screens, three columns layout: left sidebar (mini-profile, “My Profile” link, stats, nav), middle feed, right sidebar (suggestions, trending topics or company suggestions). On mobile, a simpler vertical feed.
+Create Post: At top, a box “Share an update” with options to post text and images. Initially support text posts and image uploads (no video/attachments in MVP).
+Post Content: Users (both doctors and general users) and organizations can post. Posts appear in their profile timeline and in feeds of their connections/followers. Posts have: text (markdown or simple formatting), uploaded images.
+Post Interactions: All users can Like and Comment on posts. (Use a generic “react” icon – no downvotes or rating.) “Repost/Share” feature like LinkedIn shares (optional for v1, can skip or mark as later).
+Mentions (@username or @Org) in posts/comments possible if feasible; can be deferred if complex.
+Hashtags (#) support can be added in text for discoverability.
+Post Card UI Example:
+
+Profile picture + name + headline + date.
+Post text.
+Image gallery if one or more images.
+Buttons: 👍 Like, 💬 Comment, 🔁 Share (if implemented).
+Under post: display like count and a snippet of comments, with “View all comments” if many.
+Comment UI:
+
+Under each post, list comments (most recent or first 2 with “View more”). Each comment shows commenter’s name, text, date.
+Input box to add a new comment.
+Notifications:
+
+A bell icon with unread count.
+Notifications for: someone liked your post, commented on your post, accepted your connection request, sent you a connection request, someone mentioned you. Also could include when an organization you follow posts a job (optional).
+Notification entries have text and link (e.g. “Dr. A accepted your connection request”, “Dr. B commented on your post”).
+Clicking a notification marks it read and navigates to the relevant content.
+Backend: Notification table (id, user_id, type, reference_id, message, is_read, timestamp).
+4. Search & Discovery
+Search Bar: Prominently available (top of page or a search page).
+
+Users can search for people (doctors and other users), organizations, or jobs.
+Search suggestions/autocomplete (optional for v1).
+Advanced Filters: On results page, allow filtering by:
+For People: Name, specialization, current organization, education (university), location, years of experience, industry.
+For Organizations: Name, industry/category, location.
+For Jobs: Organization, job title, location, specialty. (We have minimal jobs, but still searchable if multiple.)
+Show results in a list: each result card shows picture/logo, name, headline/industry snippet. Click to view profile/page.
+Filter UI: dropdowns and checkboxes on the left (desktop) or a modal/filter icon (mobile).
+My Network Page:
+
+Shows connection requests (incoming and outgoing pending), list of all connections, and suggestions (“People you may know” or “Suggested connections”).
+Suggestions algorithm (MVP): random or based on similar specialty/location from those not connected.
+5. Organization Pages & Job Listings
+Organization Page (Admin-managed):
+
+Fields: Name, Description, Industry (select from list, e.g. Hospital, Clinic, Pharma, Medical College, Diagnostic Lab, MedTech, etc.), Website, Location(s).
+Logos and cover images.
+Organization admins (users with permission) can edit details and create posts.
+Followers count and “Follow” button at top.
+Tabs: About, Posts, Jobs, People (showing employees if mapped).
+Job Listings:
+
+Organizations can post job openings on their page. This is a specialized type of post or separate listing:
+Job Title, Department, Location, Experience Required, Description, Application Link or Contact Info.
+Appears under the “Jobs” tab on the org page.
+Optional: allow applicants to “Apply” (which may be just a contact link or email – no full ATS needed).
+Users can browse jobs via organization pages or a /jobs search.
+Organization Roles:
+
+A user account can be designated as an org’s admin when the page is created.
+Admin roles: “Owner” (created page), “Admin” (others the owner adds). They can edit page info, post jobs, make posts as the organization.
+Non-admin users cannot modify organization page content.
+6. Admin Dashboard & Management
+Admin Role:
+
+Create a special admin user(s) with enhanced privileges. Admins can:
+View lists of all user accounts (Doctors and General Users), organization pages, posts, and job listings.
+Search/filter any of the above.
+Deactivate or delete user accounts (which hides their content, prevents login).
+Delete or hide user-generated content (posts, comments, job listings, organization pages) that violate policies.
+Manage reported content (if implementing user flags).
+Manage system settings (e.g. categories of industry or specialties, optionally).
+Admin Interface:
+
+A protected Admin Dashboard (e.g. under /admin). Must be authenticated as admin user.
+Sidebar menu: Users, Organizations, Posts, Reports, Settings.
+Each section has a table/list with filters and action buttons (e.g. View, Delete, Deactivate).
+For example, Users page: list of all users with columns (Name, Role, Email, Joined date, Status [Active/Blocked], Actions [Block/Unblock/Delete]).
+Posts page: all public posts/comments with ability to remove.
+Organizations page: list of all organization pages with admin controls.
+Reports (optional): if building user report flow, list reported posts/users.
+No Fake Badges: Explicitly avoid any “verified” or “trusted” marks on profiles. All numbers (degrees, surgeries) should be tagged as self-reported. The UI can show a small text like “(self-declared)” next to sensitive stats.
+
+7. Database Schema (Simplified)
+Use MySQL with InnoDB. Sketch of tables and key columns:
+
+users: (id PK, name, email UNIQUE, password_hash, account_type ENUM('doctor','user','admin','org_admin'), created_at, updated_at, is_active).
+doctor_profiles: (user_id PK FK->users, headline, specialty, sub_specialties (comma-separated or JSON), experience_years, education, college, languages, about, surgeries_count, procedures_count, other_metrics, profile_photo_url, cover_photo_url, ...).
+user_profiles: (user_id PK FK->users, age, gender, location, linkedin_url, about, profile_photo_url, cover_photo_url, ...).
+organizations: (id PK, name, industry, description, location, website, logo_url, cover_url, created_at, created_by_user_id FK).
+org_admins: (id PK, org_id FK, user_id FK, role ENUM('owner','admin')).
+connections: (id PK, requester_id FK->users, addressee_id FK->users, status ENUM('pending','accepted'), created_at).
+Unique index on (requester_id, addressee_id).
+followers: (id PK, follower_id FK->users, following_user_id nullable FK, following_org_id nullable FK, created_at).
+Either following_user_id or following_org_id is set.
+posts: (id PK, author_user_id FK->users, author_org_id FK->organizations (nullable), content TEXT, created_at, updated_at).
+If author_org_id is set, post is by organization; else by user.
+post_images: (id PK, post_id FK->posts, image_url, caption).
+comments: (id PK, post_id FK->posts, user_id FK->users, content TEXT, created_at).
+likes: (id PK, post_id FK->posts, user_id FK->users, created_at). (Unique on (post_id, user_id)).
+job_listings: (id PK, org_id FK->organizations, title, department, location, experience_required, description, application_link, created_at, created_by).
+notifications: (id PK, user_id FK->users, type ENUM('connection_request','connection_accept','post_comment','post_like','mention','job_posted',...), reference_id (e.g. post_id or user_id), message TEXT, is_read BOOL, created_at).
+reports (optional): user reports of posts/users. (report_id, reporter_id, target_type, target_id, reason, status).
+Indexes:
+
+Index on users(email), users(account_type).
+Index on doctor_profiles(specialty), (experience_years), etc.
+Index on posts(created_at) for feed sorting.
+Full-text index on posts.content if full-text search needed (can skip initially).
+Index on connections for quick lookup (user’s connections).
+Index on notifications(user_id, is_read).
+8. API Endpoints (RESTful)
+Design REST API (or GraphQL, but REST is easier here). All endpoints require authentication except public ones.
+
+Authentication & User Routes:
+
+POST /api/auth/register – Register user (body includes account_type).
+
+POST /api/auth/login – Login (returns session cookie or JWT).
+
+POST /api/auth/logout – Logout (clear cookie).
+
+POST /api/auth/verify-email – (For email confirmation link).
+
+GET /api/users/me – Get current user’s profile (basic auth).
+
+PUT /api/users/me – Update profile info (either doctor or user fields, depending on account_type).
+
+GET /api/users/:id – Get public profile of user by ID. (Include doctor or general fields as appropriate.)
+
+GET /api/users/:id/connections – Get list of connections for user.
+
+Connection Routes:
+
+POST /api/connections – Send connection request (body: target_user_id).
+GET /api/connections/requests – List incoming and outgoing pending requests for current user.
+POST /api/connections/:id/accept – Accept connection request with ID.
+DELETE /api/connections/:id – Cancel or remove connection/request.
+Follow Routes (if separate):
+
+POST /api/follow – Follow a user or organization (body: type=user/org, id).
+DELETE /api/follow – Unfollow (body: type, id).
+GET /api/following – List followings; GET /api/followers – List followers.
+Search:
+
+GET /api/search/users – Search users (query params: q, specialty, location, experience, education, organization).
+GET /api/search/organizations – Search organizations (q, industry, location).
+GET /api/search/jobs – Search job listings (q, organization, location).
+Posts & Feed:
+
+GET /api/posts/feed – Get posts for feed (paginated, e.g. page & size or cursor). Includes posts by connections & followed orgs.
+POST /api/posts – Create a post (body: content, optional images).
+GET /api/posts/:id – Get a single post with comments.
+DELETE /api/posts/:id – Delete own post (Admin can delete any).
+POST /api/posts/:id/comments – Add comment.
+POST /api/posts/:id/like – Like a post.
+DELETE /api/posts/:id/like – Unlike.
+GET /api/posts/:id/comments – Get comments (paginated).
+Organization Routes:
+
+POST /api/organizations – Create new organization (admin user only).
+PUT /api/organizations/:id – Update (org admin only).
+GET /api/organizations/:id – View org page (public).
+GET /api/organizations/:id/followers – List followers (org admin only).
+POST /api/organizations/:id/follow – Follow org.
+GET /api/organizations/:id/posts – Posts by org.
+POST /api/organizations/:id/posts – Create org post (org admin).
+Job Listings:
+
+POST /api/organizations/:id/jobs – Org admin posts a job.
+GET /api/organizations/:id/jobs – List jobs for that organization (public).
+GET /api/jobs – List all jobs (with search params).
+GET /api/jobs/:job_id – Job details.
+DELETE /api/jobs/:job_id – Delete job (org admin or admin).
+Notifications:
+
+GET /api/notifications – Get current user’s notifications (paginated).
+PUT /api/notifications/:id/read – Mark a notification as read.
+Admin Endpoints: (Authorized by an admin role check)
+
+GET /api/admin/users – List all users with filters.
+PUT /api/admin/users/:id/deactivate – Deactivate user.
+DELETE /api/admin/users/:id – Delete user.
+GET /api/admin/posts – List all posts (with filters).
+DELETE /api/admin/posts/:id – Delete any post.
+GET /api/admin/organizations – List org pages.
+DELETE /api/admin/organizations/:id – Delete org.
+GET /api/admin/reports – (If implemented) list of reported items.
+Each endpoint should have proper request validation, authentication (JWT/session cookie check), and authorization (e.g. only org admin can edit org, only admin can access /api/admin).
+
+9. User Journeys & Flows
+A. New Healthcare Professional:
+
+Visits site, clicks “I’m a Healthcare Professional”.
+Registers with name/email/password. Receives email for verification.
+Completes profile form with specialty, experience, education, etc. Submits.
+Lands on home feed with “Build Your Network”. Suggested connections shown.
+Searches for colleagues, sends connection requests. Posts a status about a medical achievement.
+Receives likes/comments; sees notification updates.
+B. New Patient/General User:
+
+Visits site, clicks “I’m a Patient”.
+Registers (fills name, optional info). Verifies email.
+Lands on home feed. Maybe searches for a doctor by specialty and connects/follows.
+Reads articles in feed, likes a doctor’s post (“Great article, thanks!”).
+C. Creating an Organization Page:
+
+User (as org admin) registers normally or uses existing account.
+Navigates to “Create Organization” (visible to logged-in users). Fills org name, category, details.
+User becomes “owner” of org page.
+Other users can follow this page; owner/admin can post updates.
+D. Posting and Interactions:
+
+A doctor creates a post about a recent conference (text + image). Connections see it on their feed and like it.
+A general user posts a question (allowed to post about anything; though it’s public to network, so likely relevant to healthcare).
+Comments are exchanged; all interactions generate notifications.
+E. Admin Moderation:
+
+Admin logs in to /admin, sees list of posts. Finds a post flagged as spam. Admin deletes it.
+Admin blocks a user for policy violation; that user’s account is deactivated.
+10. UI/UX and Copy Examples
+Brand Aesthetic: Polished, modern look with a trustworthy healthcare vibe. Use a blue/white color palette (blue = professionalism, healthcare trust). Clean sans-serif fonts. Simple icons (use a library like Heroicons/Tailwind icons).
+Responsive Design: Mobile-first. Collapsible navigation on mobile, feed adapts to one column. Test at breakpoints (640px, 768px, 1024px).
+Sample UI Copy:
+
+Buttons: “Connect”, “Following”, “Follow”, “Send Request”, “Accept”, “Message” (even if messaging is future, can have placeholder), “Create Post”, “Post”, “Comment”, “Share”, “Create Organization”, “Post Job”.
+Headings: “My Network”, “Notifications”, “Discover”, “Jobs at [Org]”.
+Placeholder text: “What do you want to talk about?”, “Write a post…”.
+Example bios: “Experienced Oncologist specializing in breast cancer treatment.”
+Example job post: “Senior Cardiologist – Apollo Hospital, Bangalore – 5+ years experience”.
+On empty feeds: “No posts available. Find connections or organizations to follow.”
+Seed Data (for testing/demo): Create some sample accounts in dev database for demonstration:
+
+Admin user: name=“HIIDOCTORS Admin”, email=admin@hiidoctors.com, password=AdminPass1!, role=admin.
+Doctor: “Dr. Asha Verma, Cardiologist at Sunrise Hospital, 10 years exp, 1500+ surgeries (self-reported).”
+Doctor: “Dr. Raj Patel, Neurosurgeon at NeuroCare Clinic, 8 years exp.”
+Patient: “Ravi Singh, Bangalore, interested in cardiology updates.”
+Organization: “Sunrise Hospital” (hospital, Bangalore), “PharmaPlus Inc.” (pharma).
+Some sample posts: “Attended the International Cardiology Conference 2026…” etc.
+11. Development Roadmap & Milestones
+Break development into iterative modules with testing after each:
+
+Setup & Authentication
+
+Initialize repo, set up Node/Express and React projects.
+Create database schema migrations (users table).
+Implement auth (register/login with email verification).
+Acceptance: Able to register/login; protected routes require auth. Tests: user signup/login flows.
+User Profiles
+
+Build Doctor and General User profile models and forms.
+Update DB and migrations for profile tables.
+Implement /users/me APIs.
+Frontend: Profile creation/edit pages.
+Acceptance: User can fill and save profile; view their own profile page.
+Connections System
+
+DB table for connections.
+APIs to send/accept/cancel connection.
+Frontend: “Connect” button on user pages, “My Network” page listing requests and connections.
+Acceptance: Users can send/accept connection requests. Connections shown correctly. Edge: can’t send to self or duplicate.
+Feed & Posts
+
+DB table for posts, images, comments, likes.
+APIs for creating/deleting posts, commenting, liking.
+Frontend: Home feed page, create-post component, post cards.
+Acceptance: Authenticated users can create posts with text/images, see in feed, like/comment. Feed updates correctly. Pagination.
+Search
+
+Implement search endpoints with filters (using SQL LIKE or fulltext for name/specialty).
+Frontend: Search page UI, results listings, filter controls.
+Acceptance: Search queries return matching users/orgs with filter application.
+Organization Pages
+
+DB tables for organizations, org_admin.
+APIs to create/edit org page, follow org.
+Frontend: Form to create org, org profile page, “Follow” button.
+Acceptance: Users can create org pages, which display info and posts. Other users can follow the org.
+Job Listings
+
+DB for job_listings.
+APIs to create/list/delete job posts.
+Frontend: On org page, “Post a Job” form (visible to org admin), job listings display.
+Acceptance: Org admins can post jobs; jobs appear on org page and in job search.
+Notifications
+
+DB table for notifications.
+Backend logic: create notifications on connection request/accept, post comment/like.
+APIs to list and mark notifications read.
+Frontend: Notification dropdown/list with unread count.
+Acceptance: Users see notifications in real-time (or on refresh) for the above events.
+Admin Dashboard
+
+Extend user model with role field (values: user, doctor, org_admin, admin).
+Middleware to check admin role.
+Backend APIs for admin (listed above).
+Frontend: /admin protected UI to list/manage users, posts, orgs.
+Acceptance: Admin can log in, view lists, deactivate/delete as needed, and changes reflect in system. Regular users cannot access admin routes.
+Testing & QA
+
+Write unit tests for critical backend functions (auth, post creation).
+Write React component tests (profile form, post form).
+Optional end-to-end tests for user flows.
+Test responsiveness and cross-browser (Chrome, Safari, Firefox).
+Deployment & Release
+
+Setup production environment (MySQL instance, cloud storage).
+CI/CD pipeline (build frontend, deploy backend, run migrations).
+Ensure environment configs (secrets, keys) are secure.
+Acceptance: Live demo link works with all features except excluded ones (bookings, etc.).
+At each step, include data validation (client and server), error handling (display user-friendly messages), and handle empty/loading states in UI (e.g. “No connections yet”, skeleton loaders for posts).
+
+12. Edge Cases & Extra Considerations
+Empty States: If user has no connections or posts, show encouraging messages (“You have no posts yet – share an update!”).
+Pagination: Feed, search results, connections lists, comments should be paginated/infinite scroll to avoid overloading.
+Validation: Server must validate all inputs. E.g. block HTML/script in text to prevent XSS; limit image size/format.
+Rate Limits: Protect endpoints like login, register, posting from abuse.
+Privacy: Allow users to delete their account (which anonymizes or deletes their data).
+Logging/Audit: Keep logs of admin actions for accountability.
+Accessibility: Use semantic HTML, alt tags, focus states.
+**No automated content filtering needed initially, but implement a simple “report” feature: users can flag a post or user. Admin panel shows these.
+Explicit Prohibitions: Do not include:
+
+Any real-time chat/messaging in MVP.
+Any appointment booking or telehealth features.
+Any medical advice or diagnostic tools.
+Any “verified doctor” badges, or implying credentials have been checked.
+Any rating/upvote from patients (we removed that feature).
+AI Coding Agent Instructions: Build HIIDOCTORS module by module as described above. For each module, generate runnable code (React components, Express routes, SQL migrations, etc.), corresponding tests, and documentation comments. Follow best practices for security and performance. Validate that each feature works end-to-end before moving on. Ensure the frontend and backend can be built and started together, and demonstrate usage via sample accounts/data. Use a polished, professional UI consistent with a healthcare branding (white and blue theme, clean design). Provide seed/demo data and user personas in code for demonstration.
+
+Good luck building HIIDOCTORS – the healthcare network where healthcare connects!
