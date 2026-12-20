@@ -3,11 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { WifiOff } from 'lucide-react';
-import { AdminDashboardView } from './components/AdminDashboardView';
-import { BlogsView } from './components/BlogsView';
 import {
   CookieConsentBanner,
   readStoredCookieConsent,
@@ -17,17 +15,8 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedView } from './components/FeedView';
 import { Footer } from './components/Footer';
-import { JobsView } from './components/JobsView';
-import { LegalPagesView } from './components/LegalPagesView';
-import { MessagingView } from './components/MessagingView';
-import { NetworkView } from './components/NetworkView';
-import { NotificationsView, SettingsView } from './components/NotificationsAndSettings';
-import { OnboardingView } from './components/OnboardingView';
-import { OrganizationDetailView, OrganizationsDirectoryView } from './components/OrganizationsView';
-import { ProfileView } from './components/ProfileView';
 import { ReportModal } from './components/ReportModal';
 import { RoleSelectModal } from './components/RoleSelectModal';
-import { SearchView } from './components/SearchView';
 import { TopNav } from './components/TopNav';
 import {
   DEFAULT_PLATFORM_SETTINGS,
@@ -37,8 +26,47 @@ import {
   SEED_POSTS,
   SEED_PROFILES,
 } from './data/seedData';
-import { SEO_BLOG_POSTS, type SeoBlogPost } from './data/seoBlogCatalog';
 import { auth, googleProvider, testConnection } from './firebase';
+
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const BlogsView = lazy(() =>
+  import('./components/BlogsView').then((m) => ({ default: m.BlogsView }))
+);
+const JobsView = lazy(() =>
+  import('./components/JobsView').then((m) => ({ default: m.JobsView }))
+);
+const LegalPagesView = lazy(() =>
+  import('./components/LegalPagesView').then((m) => ({ default: m.LegalPagesView }))
+);
+const MessagingView = lazy(() =>
+  import('./components/MessagingView').then((m) => ({ default: m.MessagingView }))
+);
+const NetworkView = lazy(() =>
+  import('./components/NetworkView').then((m) => ({ default: m.NetworkView }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsAndSettings').then((m) => ({ default: m.NotificationsView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/NotificationsAndSettings').then((m) => ({ default: m.SettingsView }))
+);
+const OnboardingView = lazy(() =>
+  import('./components/OnboardingView').then((m) => ({ default: m.OnboardingView }))
+);
+const OrganizationsDirectoryView = lazy(() =>
+  import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationsDirectoryView }))
+);
+const OrganizationDetailView = lazy(() =>
+  import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationDetailView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const SearchView = lazy(() =>
+  import('./components/SearchView').then((m) => ({ default: m.SearchView }))
+);
 import {
   acceptConnectionRequest,
   addPostComment,
@@ -100,15 +128,7 @@ import {
   getConnectionId,
   rankSuggestedProfiles,
 } from './utils/validation';
-import {
-  applyDocumentSeo,
-  buildArticleJsonLd,
-  buildBlogHubJsonLd,
-  buildBreadcrumbJsonLd,
-  buildFaqJsonLd,
-  findBlogBySlug,
-  resetDefaultSeo,
-} from './utils/seoBlogs';
+import { applyDocumentSeo, resetDefaultSeo } from './utils/seoBlogs';
 
 function mergeByKey<T>(seed: T[], live: T[], keyFn: (item: T) => string): T[] {
   const map = new Map<string, T>();
@@ -130,25 +150,24 @@ function getTimestampValue(value: string | number | { toDate?: () => Date } | un
 function HiiDoctorsApp() {
   const initialRoute = useMemo(() => {
     if (typeof window === 'undefined') {
-      return { view: 'feed' as AppView, blog: null as SeoBlogPost | null };
+      return { view: 'feed' as AppView, blogSlug: null as string | null };
     }
     const params = new URLSearchParams(window.location.search);
     const blogSlug = params.get('blog');
-    const matchedBlog = findBlogBySlug(SEO_BLOG_POSTS, blogSlug);
-    if (matchedBlog) return { view: 'blogs' as AppView, blog: matchedBlog };
+    if (blogSlug) return { view: 'blogs' as AppView, blogSlug };
     const viewParam = params.get('view');
-    if (viewParam === 'blogs') return { view: 'blogs' as AppView, blog: null };
-    if (viewParam === 'messages') return { view: 'messages' as AppView, blog: null };
-    if (viewParam === 'network') return { view: 'network' as AppView, blog: null };
-    if (viewParam === 'jobs') return { view: 'jobs' as AppView, blog: null };
-    if (viewParam === 'privacy') return { view: 'privacy' as AppView, blog: null };
-    if (viewParam === 'terms') return { view: 'terms' as AppView, blog: null };
-    if (viewParam === 'cookies') return { view: 'cookies' as AppView, blog: null };
-    return { view: 'feed' as AppView, blog: null };
+    if (viewParam === 'blogs') return { view: 'blogs' as AppView, blogSlug: null };
+    if (viewParam === 'messages') return { view: 'messages' as AppView, blogSlug: null };
+    if (viewParam === 'network') return { view: 'network' as AppView, blogSlug: null };
+    if (viewParam === 'jobs') return { view: 'jobs' as AppView, blogSlug: null };
+    if (viewParam === 'privacy') return { view: 'privacy' as AppView, blogSlug: null };
+    if (viewParam === 'terms') return { view: 'terms' as AppView, blogSlug: null };
+    if (viewParam === 'cookies') return { view: 'cookies' as AppView, blogSlug: null };
+    return { view: 'feed' as AppView, blogSlug: null };
   }, []);
 
   const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
-  const [selectedBlog, setSelectedBlog] = useState<SeoBlogPost | null>(initialRoute.blog);
+  const [selectedBlogSlug, setSelectedBlogSlug] = useState<string | null>(initialRoute.blogSlug);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(
@@ -191,10 +210,18 @@ function HiiDoctorsApp() {
     targetLabel: string;
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   };
 
   const isAdmin = useMemo(() => {
@@ -330,41 +357,12 @@ function HiiDoctorsApp() {
     return unsub;
   }, [currentUser?.uid, activeRecipientUid, conversations]);
 
-  // Synchronize document SEO metadata, canonical URL, and JSON-LD structured data
+  // Synchronize document SEO metadata for non-blog views (BlogsView manages its own blog/article SEO)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const origin = window.location.origin;
-    const basePath = `${origin}${window.location.pathname}`;
+    if (typeof window === 'undefined' || activeView === 'blogs') return;
+    const basePath = `${window.location.origin}${window.location.pathname}`;
 
-    if (activeView === 'blogs' && selectedBlog) {
-      const articleUrl = `${basePath}?blog=${encodeURIComponent(selectedBlog.slug)}`;
-      applyDocumentSeo({
-        title: `${selectedBlog.title} | HIIDOCTORS`,
-        description: selectedBlog.metaDescription,
-        canonicalUrl: articleUrl,
-        ogType: 'article',
-        keywords: [selectedBlog.primaryKeyword, ...selectedBlog.secondaryKeywords].join(', '),
-        jsonLdObjects: [
-          buildArticleJsonLd(selectedBlog, articleUrl),
-          buildFaqJsonLd(selectedBlog),
-          buildBreadcrumbJsonLd(origin, selectedBlog),
-        ],
-      });
-    } else if (activeView === 'blogs') {
-      applyDocumentSeo({
-        title: 'Healthcare Blogs & Career Guides | HIIDOCTORS',
-        description:
-          'Explore 320 SEO-optimized healthcare blogs on medical networking, physician careers, hospital management, residency, cardiology, oncology, and health literacy.',
-        canonicalUrl: `${basePath}?view=blogs`,
-        ogType: 'website',
-        keywords:
-          'healthcare blogs, doctor networking tips, medical careers, hospital management guides, healthcare SEO',
-        jsonLdObjects: [
-          buildBlogHubJsonLd(SEO_BLOG_POSTS, origin),
-          buildBreadcrumbJsonLd(origin),
-        ],
-      });
-    } else if (activeView === 'privacy') {
+    if (activeView === 'privacy') {
       applyDocumentSeo({
         title: 'Privacy Policy | HIIDOCTORS',
         description:
@@ -391,7 +389,7 @@ function HiiDoctorsApp() {
     } else {
       resetDefaultSeo();
     }
-  }, [activeView, selectedBlog]);
+  }, [activeView]);
 
   const openRoleSignIn = () => {
     setAuthError(null);
@@ -458,7 +456,7 @@ function HiiDoctorsApp() {
       return;
     }
     if (view !== 'blogs') {
-      setSelectedBlog(null);
+      setSelectedBlogSlug(null);
     }
     if (typeof window !== 'undefined') {
       if (view === 'blogs' || view === 'privacy' || view === 'terms' || view === 'cookies') {
@@ -516,12 +514,12 @@ function HiiDoctorsApp() {
     setActiveMessages((prev) => mergeByKey(prev, [message], (m) => m.messageId));
   };
 
-  const handleSelectBlog = (blog: SeoBlogPost | null) => {
-    setSelectedBlog(blog);
+  const handleSelectBlogSlug = (slug: string | null) => {
+    setSelectedBlogSlug(slug);
     setActiveView('blogs');
     if (typeof window !== 'undefined') {
-      const nextUrl = blog
-        ? `${window.location.pathname}?blog=${encodeURIComponent(blog.slug)}`
+      const nextUrl = slug
+        ? `${window.location.pathname}?blog=${encodeURIComponent(slug)}`
         : `${window.location.pathname}?view=blogs`;
       window.history.replaceState({}, '', nextUrl);
     }
@@ -648,12 +646,18 @@ function HiiDoctorsApp() {
   };
 
   const handleDeletePost = async (postId: string) => {
+    const prevPosts = posts;
     const target = posts.find((p) => p.postId === postId);
     setPosts((prev) => prev.filter((p) => p.postId !== postId));
-    if (target && !target.isSeed) {
-      await deletePost(postId);
+    try {
+      if (target && !target.isSeed) {
+        await deletePost(postId);
+      }
+      showToast('Post removed.');
+    } catch {
+      setPosts(prevPosts);
+      showToast('Unable to remove post right now.');
     }
-    showToast('Post removed.');
   };
 
   const handleConnect = async (targetUid: string) => {
@@ -667,24 +671,36 @@ function HiiDoctorsApp() {
       showToast('Connection already exists or is pending.');
       return;
     }
-    const rec = await sendConnectionRequest(targetUid, currentProfile.name);
-    setConnections((prev) => [rec, ...prev]);
-    showToast('Connection request sent.');
+    try {
+      const rec = await sendConnectionRequest(targetUid, currentProfile.name);
+      setConnections((prev) => [rec, ...prev]);
+      showToast('Connection request sent.');
+    } catch {
+      showToast('Unable to send connection request.');
+    }
   };
 
   const handleAcceptConnection = async (conn: ConnectionRecord) => {
     if (!currentProfile) return;
-    await acceptConnectionRequest(conn, currentProfile.name);
-    setConnections((prev) =>
-      prev.map((c) => (c.connectionId === conn.connectionId ? { ...c, status: 'accepted' } : c))
-    );
-    showToast('Connection accepted.');
+    try {
+      await acceptConnectionRequest(conn, currentProfile.name);
+      setConnections((prev) =>
+        prev.map((c) => (c.connectionId === conn.connectionId ? { ...c, status: 'accepted' } : c))
+      );
+      showToast('Connection accepted.');
+    } catch {
+      showToast('Unable to accept connection.');
+    }
   };
 
   const handleRemoveConnection = async (connectionId: string) => {
-    await removeConnection(connectionId);
-    setConnections((prev) => prev.filter((c) => c.connectionId !== connectionId));
-    showToast('Connection removed.');
+    try {
+      await removeConnection(connectionId);
+      setConnections((prev) => prev.filter((c) => c.connectionId !== connectionId));
+      showToast('Connection removed.');
+    } catch {
+      showToast('Unable to remove connection.');
+    }
   };
 
   const handleToggleFollow = async (targetType: 'user' | 'org', targetId: string) => {
@@ -694,6 +710,8 @@ function HiiDoctorsApp() {
     }
     const key = `${targetType}:${targetId}`;
     const currently = follows.has(key);
+    const prevFollows = follows;
+    const prevOrgs = organizations;
     const next = new Set(follows);
     if (currently) next.delete(key);
     else next.add(key);
@@ -710,8 +728,14 @@ function HiiDoctorsApp() {
       );
     }
 
-    await toggleFollow(targetType, targetId, currently, Boolean(org && !org.isSeed));
-    showToast(currently ? 'Unfollowed.' : 'Now following.');
+    try {
+      await toggleFollow(targetType, targetId, currently, Boolean(org && !org.isSeed));
+      showToast(currently ? 'Unfollowed.' : 'Now following.');
+    } catch {
+      setFollows(prevFollows);
+      setOrganizations(prevOrgs);
+      showToast('Unable to update follow status.');
+    }
   };
 
   const handleCreateOrg = async (input: {
@@ -876,7 +900,14 @@ function HiiDoctorsApp() {
     return organizations.find((o) => o.orgId === selectedOrgId) ?? null;
   }, [selectedOrgId, organizations]);
 
-  if (!authReady && activeView !== 'feed' && activeView !== 'blogs') {
+  const isPublicInstantView =
+    activeView === 'feed' ||
+    activeView === 'blogs' ||
+    activeView === 'privacy' ||
+    activeView === 'terms' ||
+    activeView === 'cookies';
+
+  if (!authReady && !isPublicInstantView) {
     return (
       <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center">
         <p className="text-sm text-[#64748B]">Loading HIIDOCTORS...</p>
@@ -921,6 +952,13 @@ function HiiDoctorsApp() {
       )}
 
       <div className="flex-1">
+      <Suspense
+        fallback={
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
+            Loading view...
+          </div>
+        }
+      >
 
       {activeView === 'onboarding' && currentUser && (
         <OnboardingView
@@ -1079,8 +1117,8 @@ function HiiDoctorsApp() {
 
       {activeView === 'blogs' && (
         <BlogsView
-          selectedBlog={selectedBlog}
-          onSelectBlog={handleSelectBlog}
+          selectedBlogSlug={selectedBlogSlug}
+          onSelectBlogSlug={handleSelectBlogSlug}
           onNavigate={handleNavigate}
         />
       )}
@@ -1174,6 +1212,7 @@ function HiiDoctorsApp() {
         />
       )}
 
+      </Suspense>
       </div>
 
       <Footer

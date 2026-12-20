@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Building2 } from 'lucide-react';
 
 interface AvatarProps {
@@ -36,6 +36,11 @@ export function Avatar({
   className = '',
 }: AvatarProps) {
   const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    setErrored(false);
+  }, [src]);
+
   const shape = variant === 'org' ? 'rounded-lg' : 'rounded-full';
   const showImage = Boolean(src) && !errored;
 

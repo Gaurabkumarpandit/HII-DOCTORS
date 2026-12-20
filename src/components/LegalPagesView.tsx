@@ -1,9 +1,9 @@
 import { ArrowLeft, Mail } from 'lucide-react';
 import type { AppView } from '../types';
+import { SUPPORT_EMAIL } from './Footer';
 
 export type LegalPageType = 'privacy' | 'terms' | 'cookies';
 
-export const SUPPORT_EMAIL = 'gaurabkumarpandit9706@gmail.com';
 const LAST_UPDATED = 'December 20, 2026';
 
 interface LegalPagesViewProps {

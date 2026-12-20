@@ -1,5 +1,6 @@
 import type { AppView } from '../types';
-import { SUPPORT_EMAIL } from './LegalPagesView';
+
+export const SUPPORT_EMAIL = 'gaurabkumarpandit9706@gmail.com';
 
 interface FooterProps {
   onNavigate: (view: AppView) => void;

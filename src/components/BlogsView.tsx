@@ -9,7 +9,7 @@ import {
   Info,
   Search,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SEO_BLOG_AUDIENCES,
   SEO_BLOG_CATEGORIES,
@@ -20,8 +20,14 @@ import {
 } from '../data/seoBlogCatalog';
 import type { AppView } from '../types';
 import {
+  applyDocumentSeo,
+  buildArticleJsonLd,
+  buildBlogHubJsonLd,
+  buildBreadcrumbJsonLd,
+  buildFaqJsonLd,
   countBlogsByCategory,
   filterSeoBlogs,
+  findBlogBySlug,
   formatReadableDate,
   getRelatedBlogs,
   paginateSeoBlogs,
@@ -29,22 +35,68 @@ import {
 } from '../utils/seoBlogs';
 
 interface BlogsViewProps {
-  selectedBlog: SeoBlogPost | null;
-  onSelectBlog: (blog: SeoBlogPost | null) => void;
+  selectedBlogSlug: string | null;
+  onSelectBlogSlug: (slug: string | null) => void;
   onNavigate: (view: AppView) => void;
 }
 
 const PAGE_SIZE = 12;
 
-export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewProps) {
+export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: BlogsViewProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SeoBlogCategory | 'All'>('All');
   const [audience, setAudience] = useState<SeoBlogAudience | 'All'>('All');
   const [page, setPage] = useState(1);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const sortedPosts = useMemo(() => sortBlogsByDateDesc(SEO_BLOG_POSTS), []);
   const categoryCounts = useMemo(() => countBlogsByCategory(sortedPosts), [sortedPosts]);
+  const selectedBlog = useMemo(
+    () => findBlogBySlug(SEO_BLOG_POSTS, selectedBlogSlug),
+    [selectedBlogSlug]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const origin = window.location.origin;
+    const basePath = `${origin}${window.location.pathname}`;
+    if (selectedBlog) {
+      const articleUrl = `${basePath}?blog=${encodeURIComponent(selectedBlog.slug)}`;
+      applyDocumentSeo({
+        title: `${selectedBlog.title} | HIIDOCTORS`,
+        description: selectedBlog.metaDescription,
+        canonicalUrl: articleUrl,
+        ogType: 'article',
+        keywords: [selectedBlog.primaryKeyword, ...selectedBlog.secondaryKeywords].join(', '),
+        jsonLdObjects: [
+          buildArticleJsonLd(selectedBlog, articleUrl),
+          buildFaqJsonLd(selectedBlog),
+          buildBreadcrumbJsonLd(origin, selectedBlog),
+        ],
+      });
+    } else {
+      applyDocumentSeo({
+        title: 'Healthcare Blogs & Career Guides | HIIDOCTORS',
+        description:
+          'Explore 320 SEO-optimized healthcare blogs on medical networking, physician careers, hospital management, residency, cardiology, oncology, and health literacy.',
+        canonicalUrl: `${basePath}?view=blogs`,
+        ogType: 'website',
+        keywords:
+          'healthcare blogs, doctor networking tips, medical careers, hospital management guides, healthcare SEO',
+        jsonLdObjects: [
+          buildBlogHubJsonLd(SEO_BLOG_POSTS, origin),
+          buildBreadcrumbJsonLd(origin),
+        ],
+      });
+    }
+  }, [selectedBlog]);
 
   const filteredPosts = useMemo(
     () => filterSeoBlogs(sortedPosts, { query, category, audience }),
@@ -87,7 +139,11 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedSlug(post.slug);
-      setTimeout(() => setCopiedSlug((curr) => (curr === post.slug ? null : curr)), 2400);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(
+        () => setCopiedSlug((curr) => (curr === post.slug ? null : curr)),
+        2400
+      );
     } catch {
       setCopiedSlug(null);
     }
@@ -102,7 +158,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => onSelectBlog(null)}
+            onClick={() => onSelectBlogSlug(null)}
             className="inline-flex items-center gap-2 text-sm font-medium text-[#0B5ED7] hover:text-[#084298] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5ED7] rounded"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -128,7 +184,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
             >
               <button
                 type="button"
-                onClick={() => onSelectBlog(null)}
+                onClick={() => onSelectBlogSlug(null)}
                 className="hover:text-[#0B5ED7] cursor-pointer"
               >
                 Blogs
@@ -139,7 +195,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
                 onClick={() => {
                   setCategory(selectedBlog.category);
                   setPage(1);
-                  onSelectBlog(null);
+                  onSelectBlogSlug(null);
                 }}
                 className="hover:text-[#0B5ED7] cursor-pointer"
               >
@@ -231,7 +287,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
                 </button>
                 <button
                   type="button"
-                  onClick={() => onSelectBlog(null)}
+                  onClick={() => onSelectBlogSlug(null)}
                   className="px-4 py-2.5 rounded-lg border border-[#DCE4EE] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] transition-colors cursor-pointer"
                 >
                   Browse more articles
@@ -299,7 +355,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
               <button
                 key={post.id}
                 type="button"
-                onClick={() => onSelectBlog(post)}
+                onClick={() => onSelectBlogSlug(post.slug)}
                 className="text-left bg-white border border-[#DCE4EE] rounded-xl p-5 hover:border-[#0B5ED7] transition-colors flex flex-col cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5ED7]"
               >
                 <span className="text-xs font-medium text-[#0B5ED7]">{post.category}</span>
@@ -472,7 +528,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
               <h2 className="mt-2 font-display text-base font-bold text-[#0F172A] leading-snug">
                 <button
                   type="button"
-                  onClick={() => onSelectBlog(post)}
+                  onClick={() => onSelectBlogSlug(post.slug)}
                   className="text-left hover:text-[#0B5ED7] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5ED7] rounded"
                 >
                   {post.title}
@@ -489,7 +545,7 @@ export function BlogsView({ selectedBlog, onSelectBlog, onNavigate }: BlogsViewP
                 </span>
                 <button
                   type="button"
-                  onClick={() => onSelectBlog(post)}
+                  onClick={() => onSelectBlogSlug(post.slug)}
                   className="inline-flex items-center gap-1 font-medium text-[#0B5ED7] hover:text-[#084298] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Read

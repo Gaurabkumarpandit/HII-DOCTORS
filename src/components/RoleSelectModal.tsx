@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Stethoscope, User, X } from 'lucide-react';
 import type { AccountType } from '../types';
 
@@ -16,6 +17,15 @@ export function RoleSelectModal({
   onSelectRole,
   onClose,
 }: RoleSelectModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, loading, onClose]);
+
   if (!open) return null;
 
   return (

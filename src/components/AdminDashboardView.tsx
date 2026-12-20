@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   FeedPost,
   ModerationReport,
@@ -43,6 +43,13 @@ export function AdminDashboardView({
   const [specialtiesText, setSpecialtiesText] = useState(settings.specialties.join(', '));
   const [industriesText, setIndustriesText] = useState(settings.industries.join(', '));
   const [savedNotice, setSavedNotice] = useState('');
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    };
+  }, []);
 
   const filteredUsers = profiles.filter((p) => {
     const q = userFilter.trim().toLowerCase();
@@ -57,7 +64,8 @@ export function AdminDashboardView({
       industries: parseCommaTags(industriesText, 30),
     });
     setSavedNotice('Platform categories saved.');
-    setTimeout(() => setSavedNotice(''), 3000);
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => setSavedNotice(''), 3000);
   };
 
   const navItems: { id: typeof section; label: string; count?: number }[] = [
