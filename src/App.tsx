@@ -5,11 +5,20 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { WifiOff } from 'lucide-react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { BlogsView } from './components/BlogsView';
+import {
+  CookieConsentBanner,
+  readStoredCookieConsent,
+  saveCookieConsent,
+  type CookieConsentChoice,
+} from './components/CookieConsentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedView } from './components/FeedView';
+import { Footer } from './components/Footer';
 import { JobsView } from './components/JobsView';
+import { LegalPagesView } from './components/LegalPagesView';
 import { MessagingView } from './components/MessagingView';
 import { NetworkView } from './components/NetworkView';
 import { NotificationsView, SettingsView } from './components/NotificationsAndSettings';
@@ -132,6 +141,9 @@ function HiiDoctorsApp() {
     if (viewParam === 'messages') return { view: 'messages' as AppView, blog: null };
     if (viewParam === 'network') return { view: 'network' as AppView, blog: null };
     if (viewParam === 'jobs') return { view: 'jobs' as AppView, blog: null };
+    if (viewParam === 'privacy') return { view: 'privacy' as AppView, blog: null };
+    if (viewParam === 'terms') return { view: 'terms' as AppView, blog: null };
+    if (viewParam === 'cookies') return { view: 'cookies' as AppView, blog: null };
     return { view: 'feed' as AppView, blog: null };
   }, []);
 
@@ -139,6 +151,12 @@ function HiiDoctorsApp() {
   const [selectedBlog, setSelectedBlog] = useState<SeoBlogPost | null>(initialRoute.blog);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    () => (typeof navigator === 'undefined' ? true : navigator.onLine)
+  );
+  const [cookieBannerVisible, setCookieBannerVisible] = useState(
+    () => readStoredCookieConsent() === null
+  );
 
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -260,11 +278,26 @@ function HiiDoctorsApp() {
           setReports(liveReports);
         }
       } catch (err) {
-        console.warn('Error loading authenticated user data:', err);
+        if (import.meta.env.DEV) {
+          console.warn('Error loading authenticated user data:', err);
+        }
       }
     });
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Network connectivity listener for graceful offline UX
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, []);
 
   // Real-time conversations subscription for signed-in user
@@ -330,6 +363,30 @@ function HiiDoctorsApp() {
           buildBlogHubJsonLd(SEO_BLOG_POSTS, origin),
           buildBreadcrumbJsonLd(origin),
         ],
+      });
+    } else if (activeView === 'privacy') {
+      applyDocumentSeo({
+        title: 'Privacy Policy | HIIDOCTORS',
+        description:
+          'Read how HIIDOCTORS handles Google sign-in data, self-declared profiles, private messaging, data export, and account deletion.',
+        canonicalUrl: `${basePath}?view=privacy`,
+        ogType: 'website',
+      });
+    } else if (activeView === 'terms') {
+      applyDocumentSeo({
+        title: 'Terms & Conditions | HIIDOCTORS',
+        description:
+          'HIIDOCTORS terms of use covering self-declared healthcare profiles, no medical advice disclaimer, acceptable use, and moderation.',
+        canonicalUrl: `${basePath}?view=terms`,
+        ogType: 'website',
+      });
+    } else if (activeView === 'cookies') {
+      applyDocumentSeo({
+        title: 'Cookie Policy | HIIDOCTORS',
+        description:
+          'Understand essential session storage and cookie consent choices on HIIDOCTORS.',
+        canonicalUrl: `${basePath}?view=cookies`,
+        ogType: 'website',
       });
     } else {
       resetDefaultSeo();
@@ -402,14 +459,29 @@ function HiiDoctorsApp() {
     }
     if (view !== 'blogs') {
       setSelectedBlog(null);
-      if (typeof window !== 'undefined' && (window.location.search.includes('blog=') || window.location.search.includes('view=blogs'))) {
+    }
+    if (typeof window !== 'undefined') {
+      if (view === 'blogs' || view === 'privacy' || view === 'terms' || view === 'cookies') {
+        window.history.replaceState({}, '', `${window.location.pathname}?view=${view}`);
+      } else if (
+        window.location.search.includes('blog=') ||
+        window.location.search.includes('view=')
+      ) {
         window.history.replaceState({}, '', window.location.pathname);
       }
-    } else if (typeof window !== 'undefined') {
-      window.history.replaceState({}, '', `${window.location.pathname}?view=blogs`);
     }
     setActiveView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCookieConsentChoice = (choice: CookieConsentChoice) => {
+    saveCookieConsent(choice);
+    setCookieBannerVisible(false);
+    showToast(
+      choice === 'all'
+        ? 'Cookie preferences saved (Accept All).'
+        : 'Cookie preferences saved (Essential Only).'
+    );
   };
 
   const handleStartMessage = (targetUid: string) => {
@@ -813,7 +885,11 @@ function HiiDoctorsApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] text-[#0F172A]">
+    <div
+      className={`min-h-screen flex flex-col bg-[#F4F7FB] text-[#0F172A] ${
+        cookieBannerVisible ? 'pb-24 sm:pb-14' : ''
+      }`}
+    >
       <TopNav
         activeView={activeView}
         searchQuery={globalSearchQuery}
@@ -832,6 +908,19 @@ function HiiDoctorsApp() {
         onSignOut={handleSignOut}
         authLoading={authLoading}
       />
+
+      {!isOnline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-[#FEF3C7] border-b border-[#F59E0B]/40 text-[#92400E] px-4 py-2 text-xs font-medium flex items-center justify-center gap-2"
+        >
+          <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>You are offline. Viewing loaded content — posting and messaging require a connection.</span>
+        </div>
+      )}
+
+      <div className="flex-1">
 
       {activeView === 'onboarding' && currentUser && (
         <OnboardingView
@@ -1077,6 +1166,27 @@ function HiiDoctorsApp() {
         />
       )}
 
+      {(activeView === 'privacy' || activeView === 'terms' || activeView === 'cookies') && (
+        <LegalPagesView
+          page={activeView}
+          onNavigate={handleNavigate}
+          onOpenCookiePreferences={() => setCookieBannerVisible(true)}
+        />
+      )}
+
+      </div>
+
+      <Footer
+        onNavigate={handleNavigate}
+        onOpenCookiePreferences={() => setCookieBannerVisible(true)}
+      />
+
+      <CookieConsentBanner
+        visible={cookieBannerVisible}
+        onChoose={handleCookieConsentChoice}
+        onNavigate={handleNavigate}
+      />
+
       {reportTarget && (
         <ReportModal
           targetType={reportTarget.targetType}
@@ -1102,7 +1212,9 @@ function HiiDoctorsApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[#0F172A] text-white text-sm shadow-lg"
+          className={`fixed right-5 z-50 px-4 py-2.5 rounded-lg bg-[#0F172A] text-white text-sm shadow-lg ${
+            cookieBannerVisible ? 'bottom-28 sm:bottom-16' : 'bottom-5'
+          }`}
         >
           {toast}
         </div>

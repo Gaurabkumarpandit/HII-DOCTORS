@@ -191,4 +191,7 @@ export type AppView =
   | 'profile'
   | 'notifications'
   | 'settings'
-  | 'admin';
+  | 'admin'
+  | 'privacy'
+  | 'terms'
+  | 'cookies';

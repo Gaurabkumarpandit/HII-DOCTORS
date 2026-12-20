@@ -630,7 +630,9 @@ export async function createNotification(input: {
       createdAt: serverTimestamp(),
     });
   } catch (error) {
-    console.warn('Notification skipped:', error);
+    if (import.meta.env.DEV) {
+      console.warn('Notification skipped:', error);
+    }
   }
 }
 
@@ -775,7 +777,7 @@ export function subscribeUserConversations(
     },
     (error) => {
       if (onError) onError(error);
-      else console.warn('Conversation subscription error:', error);
+      else if (import.meta.env.DEV) console.warn('Conversation subscription error:', error);
     }
   );
 }
@@ -797,7 +799,7 @@ export function subscribeConversationMessages(
     },
     (error) => {
       if (onError) onError(error);
-      else console.warn('Message subscription error:', error);
+      else if (import.meta.env.DEV) console.warn('Message subscription error:', error);
     }
   );
 }
