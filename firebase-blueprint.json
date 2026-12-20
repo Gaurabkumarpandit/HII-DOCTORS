@@ -216,9 +216,9 @@
         "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorName": { "type": "string", "maxLength": 140 },
-        "type": { "type": "string", "enum": ["connection_request", "connection_accept", "post_comment", "post_like", "job_posted", "org_follow"] },
-        "referenceId": { "type": "string", "maxLength": 128 },
-        "referenceType": { "type": "string", "enum": ["post", "profile", "org", "job", "network"] },
+        "type": { "type": "string", "enum": ["connection_request", "connection_accept", "post_comment", "post_like", "job_posted", "org_follow", "message"] },
+        "referenceId": { "type": "string", "maxLength": 260 },
+        "referenceType": { "type": "string", "enum": ["post", "profile", "org", "job", "network", "messages"] },
         "message": { "type": "string", "maxLength": 300 },
         "isRead": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -253,6 +253,35 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["specialties", "industries", "updatedByUid", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Direct Message Conversation",
+      "description": "Two-participant private conversation thread between platform users.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantUids": { "type": "array" },
+        "lastMessage": { "type": "string", "maxLength": 400 },
+        "lastSenderUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "participantUids", "lastMessage", "lastSenderUid", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "DirectMessage": {
+      "title": "Direct Message",
+      "description": "Single private message inside a two-participant conversation.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "conversationId", "senderUid", "senderName", "content", "createdAt"]
     }
   },
   "firestore": {
@@ -311,6 +340,14 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformSettings" },
       "description": "Admin-managed platform categories."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Two-participant direct message threads scoped strictly to participants."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Private messages scoped strictly to parent conversation participants."
     }
   }
 }

@@ -9,8 +9,9 @@ export type NotificationType =
   | 'post_comment'
   | 'post_like'
   | 'job_posted'
-  | 'org_follow';
-export type ReferenceType = 'post' | 'profile' | 'org' | 'job' | 'network';
+  | 'org_follow'
+  | 'message';
+export type ReferenceType = 'post' | 'profile' | 'org' | 'job' | 'network' | 'messages';
 
 export interface PublicProfile {
   uid: string;
@@ -159,15 +160,35 @@ export interface PlatformSettings {
   industries: string[];
 }
 
+export interface Conversation {
+  conversationId: string;
+  participantUids: [string, string];
+  lastMessage: string;
+  lastSenderUid: string;
+  lastMessageAt?: string | number | { toDate?: () => Date };
+  createdAt?: string | number | { toDate?: () => Date };
+  updatedAt?: string | number | { toDate?: () => Date };
+}
+
+export interface DirectMessage {
+  messageId: string;
+  conversationId: string;
+  senderUid: string;
+  senderName: string;
+  content: string;
+  createdAt?: string | number | { toDate?: () => Date };
+}
+
 export type AppView =
-  | 'landing'
-  | 'onboarding'
   | 'feed'
   | 'network'
   | 'search'
   | 'organizations'
   | 'org-detail'
   | 'jobs'
+  | 'messages'
+  | 'blogs'
+  | 'onboarding'
   | 'profile'
   | 'notifications'
   | 'settings'

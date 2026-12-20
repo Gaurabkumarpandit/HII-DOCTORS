@@ -283,8 +283,9 @@ interface FeedViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
   onConnect: (uid: string) => void;
+  onMessage: (uid: string) => void;
   onToggleFollowOrg: (org: Organization) => void;
-  onNavigate: (view: 'profile' | 'network' | 'notifications' | 'organizations' | 'settings') => void;
+  onNavigate: (view: 'profile' | 'network' | 'messages' | 'notifications' | 'organizations' | 'settings') => void;
   onSignIn: () => void;
   onReport: (targetType: ReportTargetType, targetId: string, label: string) => void;
 }
@@ -313,6 +314,7 @@ export function FeedView({
   onOpenProfile,
   onOpenOrg,
   onConnect,
+  onMessage,
   onToggleFollowOrg,
   onNavigate,
   onSignIn,
@@ -397,6 +399,13 @@ export function FeedView({
                     className="block w-full text-left px-2.5 py-2 rounded-lg text-[#334155] hover:bg-[#F4F7FB] font-medium cursor-pointer"
                   >
                     My Profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('messages')}
+                    className="block w-full text-left px-2.5 py-2 rounded-lg text-[#334155] hover:bg-[#F4F7FB] font-medium cursor-pointer"
+                  >
+                    Messaging
                   </button>
                   <button
                     type="button"
@@ -612,13 +621,22 @@ export function FeedView({
                       <p className="text-xs text-[#64748B] truncate mb-2">
                         {person.specialty || person.location || 'Healthcare Network'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
-                        className="px-3 py-1 rounded-md border border-[#0B5ED7] text-[#0B5ED7] text-xs font-medium hover:bg-[#EBF3FE] transition-colors cursor-pointer"
-                      >
-                        Connect
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
+                          className="px-2.5 py-1 rounded-md border border-[#0B5ED7] text-[#0B5ED7] text-xs font-medium hover:bg-[#EBF3FE] transition-colors cursor-pointer"
+                        >
+                          Connect
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => (isSignedIn ? onMessage(person.uid) : onSignIn())}
+                          className="px-2.5 py-1 rounded-md bg-[#0B5ED7] text-white text-xs font-medium hover:bg-[#084298] transition-colors cursor-pointer"
+                        >
+                          Message
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}

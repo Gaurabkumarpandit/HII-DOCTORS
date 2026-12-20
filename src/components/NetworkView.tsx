@@ -16,6 +16,7 @@ interface NetworkViewProps {
   onAcceptRequest: (conn: ConnectionRecord) => void;
   onRemoveConnection: (connectionId: string) => void;
   onToggleFollowOrg: (org: Organization) => void;
+  onMessage: (targetUid: string) => void;
 }
 
 export function NetworkView({
@@ -33,6 +34,7 @@ export function NetworkView({
   onAcceptRequest,
   onRemoveConnection,
   onToggleFollowOrg,
+  onMessage,
 }: NetworkViewProps) {
   const profileMap = new Map(allProfiles.map((p) => [p.uid, p]));
 
@@ -155,13 +157,22 @@ export function NetworkView({
                           </p>
                         </div>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveConnection(conn.connectionId)}
-                        className="text-xs font-medium text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
-                      >
-                        Remove
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onMessage(otherUid)}
+                          className="px-3 py-1 rounded-md border border-[#0B5ED7] text-[#0B5ED7] text-xs font-medium hover:bg-[#EBF3FE] cursor-pointer"
+                        >
+                          Message
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveConnection(conn.connectionId)}
+                          className="text-xs font-medium text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -237,13 +248,22 @@ export function NetworkView({
                 {person.accountType === 'doctor' ? 'Healthcare Professional' : 'General User'}
                 {person.location ? ` · ${person.location.split(',')[0]}` : ''}
               </p>
-              <button
-                type="button"
-                onClick={() => (isSignedIn ? onSendRequest(person.uid) : onSignIn())}
-                className="w-full py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors cursor-pointer"
-              >
-                Connect
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => (isSignedIn ? onSendRequest(person.uid) : onSignIn())}
+                  className="w-full py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors cursor-pointer"
+                >
+                  Connect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (isSignedIn ? onMessage(person.uid) : onSignIn())}
+                  className="w-full py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] transition-colors cursor-pointer"
+                >
+                  Message
+                </button>
+              </div>
             </div>
           ))}
         </div>

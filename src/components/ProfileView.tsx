@@ -27,6 +27,7 @@ interface ProfileViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
   onReport: (targetType: ReportTargetType, targetId: string, label: string) => void;
+  onMessage: (targetUid: string) => void;
 }
 
 export function ProfileView({
@@ -52,6 +53,7 @@ export function ProfileView({
   onOpenProfile,
   onOpenOrg,
   onReport,
+  onMessage,
 }: ProfileViewProps) {
   const [activeTab, setActiveTab] = useState<'posts' | 'about' | 'connections'>('about');
 
@@ -113,6 +115,13 @@ export function ProfileView({
     return (
       <div className="flex flex-wrap items-center gap-2">
         {connectBtn}
+        <button
+          type="button"
+          onClick={() => onMessage(profile.uid)}
+          className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
+        >
+          Message
+        </button>
         <button
           type="button"
           onClick={() => onToggleFollow(profile.uid)}

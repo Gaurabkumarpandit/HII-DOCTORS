@@ -6,6 +6,7 @@ import {
   getDocs,
   increment,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -13,12 +14,15 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   AccountType,
   AppNotification,
   ConnectionRecord,
+  Conversation,
+  DirectMessage,
   FeedPost,
   JobListing,
   ModerationReport,
@@ -29,6 +33,13 @@ import type {
   ReportStatus,
   ReportTargetType,
 } from '../types';
+import {
+  buildLastMessagePreview,
+  getConversationId,
+  sortConversationsByRecent,
+  sortMessagesChronologically,
+  validateMessageContent,
+} from '../utils/messaging';
 import {
   clampString,
   extractHashtags,
@@ -747,5 +758,140 @@ export async function deleteOwnAccountData(uid: string): Promise<void> {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `profiles/${uid}`);
+  }
+}
+
+export function subscribeUserConversations(
+  uid: string,
+  onUpdate: (conversations: Conversation[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'conversations'),
+    where('participantUids', 'array-contains', uid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => d.data() as Conversation);
+      onUpdate(sortConversationsByRecent(items));
+    },
+    (error) => {
+      if (onError) onError(error);
+      else console.warn('Conversation subscription error:', error);
+    }
+  );
+}
+
+export function subscribeConversationMessages(
+  conversationId: string,
+  onUpdate: (messages: DirectMessage[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'conversations', conversationId, 'messages'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => d.data() as DirectMessage);
+      onUpdate(sortMessagesChronologically(items));
+    },
+    (error) => {
+      if (onError) onError(error);
+      else console.warn('Message subscription error:', error);
+    }
+  );
+}
+
+export async function sendDirectMessage(input: {
+  recipientUid: string;
+  senderProfile: PublicProfile;
+  content: string;
+  conversationExists: boolean;
+}): Promise<{ conversation: Conversation; message: DirectMessage }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in to send messages.');
+  if (uid === input.recipientUid) throw new Error('Cannot message yourself.');
+
+  const check = validateMessageContent(input.content);
+  if (!check.valid) throw new Error(check.error || 'Message cannot be empty.');
+
+  const sortedPair = [uid, input.recipientUid].sort() as [string, string];
+  const conversationId = getConversationId(uid, input.recipientUid);
+  const messageId = genId('msg');
+  const senderName = sanitizePlainText(input.senderProfile.name || 'Member', 140);
+  const preview = buildLastMessagePreview(check.sanitized);
+
+  const convRef = doc(db, 'conversations', conversationId);
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+
+  try {
+    const batch = writeBatch(db);
+    if (input.conversationExists) {
+      batch.update(convRef, {
+        lastMessage: preview,
+        lastSenderUid: uid,
+        lastMessageAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(convRef, {
+        conversationId,
+        participantUids: sortedPair,
+        lastMessage: preview,
+        lastSenderUid: uid,
+        lastMessageAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    batch.set(msgRef, {
+      messageId,
+      conversationId,
+      senderUid: uid,
+      senderName,
+      content: check.sanitized,
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    if (!input.recipientUid.startsWith('seed_')) {
+      await createNotification({
+        recipientUid: input.recipientUid,
+        actorName: senderName,
+        type: 'message',
+        referenceId: conversationId,
+        referenceType: 'messages',
+        message: `${senderName}: ${preview.slice(0, 120)}`,
+      });
+    }
+
+    const now = Date.now();
+    return {
+      conversation: {
+        conversationId,
+        participantUids: sortedPair,
+        lastMessage: preview,
+        lastSenderUid: uid,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+      message: {
+        messageId,
+        conversationId,
+        senderUid: uid,
+        senderName,
+        content: check.sanitized,
+        createdAt: now,
+      },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `conversations/${conversationId}/messages/${messageId}`);
   }
 }

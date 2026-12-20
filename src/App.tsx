@@ -6,16 +6,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { BlogsView } from './components/BlogsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedView } from './components/FeedView';
 import { JobsView } from './components/JobsView';
-import { LandingView } from './components/LandingView';
+import { MessagingView } from './components/MessagingView';
 import { NetworkView } from './components/NetworkView';
 import { NotificationsView, SettingsView } from './components/NotificationsAndSettings';
 import { OnboardingView } from './components/OnboardingView';
 import { OrganizationDetailView, OrganizationsDirectoryView } from './components/OrganizationsView';
 import { ProfileView } from './components/ProfileView';
 import { ReportModal } from './components/ReportModal';
+import { RoleSelectModal } from './components/RoleSelectModal';
 import { SearchView } from './components/SearchView';
 import { TopNav } from './components/TopNav';
 import {
@@ -26,6 +28,7 @@ import {
   SEED_POSTS,
   SEED_PROFILES,
 } from './data/seedData';
+import { SEO_BLOG_POSTS, type SeoBlogPost } from './data/seoBlogCatalog';
 import { auth, googleProvider, testConnection } from './firebase';
 import {
   acceptConnectionRequest,
@@ -54,7 +57,10 @@ import {
   resolveReport,
   savePlatformSettings,
   sendConnectionRequest,
+  sendDirectMessage,
   submitReport,
+  subscribeConversationMessages,
+  subscribeUserConversations,
   toggleFollow,
   togglePostLike,
   toggleUserActiveStatus,
@@ -65,6 +71,8 @@ import type {
   AppNotification,
   AppView,
   ConnectionRecord,
+  Conversation,
+  DirectMessage,
   FeedPost,
   JobListing,
   ModerationReport,
@@ -75,6 +83,7 @@ import type {
   ReportStatus,
   ReportTargetType,
 } from './types';
+import { getConversationId } from './utils/messaging';
 import {
   buildGdprExportPayload,
   computeTrendingHashtags,
@@ -82,6 +91,15 @@ import {
   getConnectionId,
   rankSuggestedProfiles,
 } from './utils/validation';
+import {
+  applyDocumentSeo,
+  buildArticleJsonLd,
+  buildBlogHubJsonLd,
+  buildBreadcrumbJsonLd,
+  buildFaqJsonLd,
+  findBlogBySlug,
+  resetDefaultSeo,
+} from './utils/seoBlogs';
 
 function mergeByKey<T>(seed: T[], live: T[], keyFn: (item: T) => string): T[] {
   const map = new Map<string, T>();
@@ -101,12 +119,27 @@ function getTimestampValue(value: string | number | { toDate?: () => Date } | un
 }
 
 function HiiDoctorsApp() {
-  const shouldAutostart = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  const initialRoute = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { view: 'feed' as AppView, blog: null as SeoBlogPost | null };
+    }
+    const params = new URLSearchParams(window.location.search);
+    const blogSlug = params.get('blog');
+    const matchedBlog = findBlogBySlug(SEO_BLOG_POSTS, blogSlug);
+    if (matchedBlog) return { view: 'blogs' as AppView, blog: matchedBlog };
+    const viewParam = params.get('view');
+    if (viewParam === 'blogs') return { view: 'blogs' as AppView, blog: null };
+    if (viewParam === 'messages') return { view: 'messages' as AppView, blog: null };
+    if (viewParam === 'network') return { view: 'network' as AppView, blog: null };
+    if (viewParam === 'jobs') return { view: 'jobs' as AppView, blog: null };
+    return { view: 'feed' as AppView, blog: null };
   }, []);
 
-  const [activeView, setActiveView] = useState<AppView>(shouldAutostart ? 'feed' : 'landing');
+  const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
+  const [selectedBlog, setSelectedBlog] = useState<SeoBlogPost | null>(initialRoute.blog);
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentProfile, setCurrentProfile] = useState<PublicProfile | null>(null);
@@ -127,6 +160,9 @@ function HiiDoctorsApp() {
   const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeRecipientUid, setActiveRecipientUid] = useState<string | null>(null);
+  const [activeMessages, setActiveMessages] = useState<DirectMessage[]>([]);
 
   const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(null);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
@@ -192,6 +228,9 @@ function HiiDoctorsApp() {
         setFollows(new Set());
         setNotifications([]);
         setReports([]);
+        setConversations([]);
+        setActiveMessages([]);
+        setActiveRecipientUid(null);
         return;
       }
 
@@ -212,8 +251,6 @@ function HiiDoctorsApp() {
           setPublicProfiles((prev) => mergeByKey(prev, [myProf], (p) => p.uid));
           if (!myProf.onboardingCompleted) {
             setActiveView('onboarding');
-          } else if (activeView === 'landing' && !shouldAutostart) {
-            setActiveView('feed');
           }
         } else {
           setActiveView('onboarding');
@@ -230,12 +267,87 @@ function HiiDoctorsApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSignIn = async (role?: AccountType) => {
-    if (role) setPendingRole(role);
+  // Real-time conversations subscription for signed-in user
+  useEffect(() => {
+    if (!currentUser?.uid) {
+      setConversations([]);
+      return;
+    }
+    const unsub = subscribeUserConversations(currentUser.uid, (list) => {
+      setConversations(list);
+    });
+    return unsub;
+  }, [currentUser?.uid]);
+
+  // Real-time message thread subscription for active recipient
+  useEffect(() => {
+    if (!currentUser?.uid || !activeRecipientUid) {
+      setActiveMessages([]);
+      return;
+    }
+    const conversationId = getConversationId(currentUser.uid, activeRecipientUid);
+    const hasConversation = conversations.some((c) => c.conversationId === conversationId);
+    if (!hasConversation) {
+      setActiveMessages([]);
+      return;
+    }
+    const unsub = subscribeConversationMessages(conversationId, (msgs) => {
+      setActiveMessages(msgs);
+    });
+    return unsub;
+  }, [currentUser?.uid, activeRecipientUid, conversations]);
+
+  // Synchronize document SEO metadata, canonical URL, and JSON-LD structured data
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const origin = window.location.origin;
+    const basePath = `${origin}${window.location.pathname}`;
+
+    if (activeView === 'blogs' && selectedBlog) {
+      const articleUrl = `${basePath}?blog=${encodeURIComponent(selectedBlog.slug)}`;
+      applyDocumentSeo({
+        title: `${selectedBlog.title} | HIIDOCTORS`,
+        description: selectedBlog.metaDescription,
+        canonicalUrl: articleUrl,
+        ogType: 'article',
+        keywords: [selectedBlog.primaryKeyword, ...selectedBlog.secondaryKeywords].join(', '),
+        jsonLdObjects: [
+          buildArticleJsonLd(selectedBlog, articleUrl),
+          buildFaqJsonLd(selectedBlog),
+          buildBreadcrumbJsonLd(origin, selectedBlog),
+        ],
+      });
+    } else if (activeView === 'blogs') {
+      applyDocumentSeo({
+        title: 'Healthcare Blogs & Career Guides | HIIDOCTORS',
+        description:
+          'Explore 320 SEO-optimized healthcare blogs on medical networking, physician careers, hospital management, residency, cardiology, oncology, and health literacy.',
+        canonicalUrl: `${basePath}?view=blogs`,
+        ogType: 'website',
+        keywords:
+          'healthcare blogs, doctor networking tips, medical careers, hospital management guides, healthcare SEO',
+        jsonLdObjects: [
+          buildBlogHubJsonLd(SEO_BLOG_POSTS, origin),
+          buildBreadcrumbJsonLd(origin),
+        ],
+      });
+    } else {
+      resetDefaultSeo();
+    }
+  }, [activeView, selectedBlog]);
+
+  const openRoleSignIn = () => {
+    setAuthError(null);
+    setRoleModalOpen(true);
+  };
+
+  const handleSignInWithRole = async (role: AccountType) => {
+    setPendingRole(role);
     setAuthError(null);
     setAuthLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
+      setRoleModalOpen(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign-in was cancelled or blocked.';
       setAuthError(msg.includes('popup-closed') ? 'Sign-in popup closed before completing.' : msg);
@@ -246,7 +358,7 @@ function HiiDoctorsApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    setActiveView('landing');
+    setActiveView('feed');
     showToast('Signed out.');
   };
 
@@ -279,7 +391,7 @@ function HiiDoctorsApp() {
   const handleNavigate = (view: AppView) => {
     if (view === 'profile') {
       if (!currentUser) {
-        handleSignIn();
+        openRoleSignIn();
         return;
       }
       setSelectedProfileUid(currentUser.uid);
@@ -288,7 +400,59 @@ function HiiDoctorsApp() {
       showToast('Admin access required.');
       return;
     }
+    if (view !== 'blogs') {
+      setSelectedBlog(null);
+      if (typeof window !== 'undefined' && (window.location.search.includes('blog=') || window.location.search.includes('view=blogs'))) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } else if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', `${window.location.pathname}?view=blogs`);
+    }
     setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartMessage = (targetUid: string) => {
+    if (!currentUser) {
+      openRoleSignIn();
+      return;
+    }
+    if (targetUid === currentUser.uid) {
+      handleNavigate('messages');
+      return;
+    }
+    setActiveRecipientUid(targetUid);
+    handleNavigate('messages');
+  };
+
+  const handleSendMessage = async (
+    recipientUid: string,
+    content: string,
+    conversationExists: boolean
+  ) => {
+    if (!currentUser || !currentProfile) {
+      openRoleSignIn();
+      return;
+    }
+    const { conversation, message } = await sendDirectMessage({
+      recipientUid,
+      senderProfile: currentProfile,
+      content,
+      conversationExists,
+    });
+    setConversations((prev) => mergeByKey(prev, [conversation], (c) => c.conversationId));
+    setActiveMessages((prev) => mergeByKey(prev, [message], (m) => m.messageId));
+  };
+
+  const handleSelectBlog = (blog: SeoBlogPost | null) => {
+    setSelectedBlog(blog);
+    setActiveView('blogs');
+    if (typeof window !== 'undefined') {
+      const nextUrl = blog
+        ? `${window.location.pathname}?blog=${encodeURIComponent(blog.slug)}`
+        : `${window.location.pathname}?view=blogs`;
+      window.history.replaceState({}, '', nextUrl);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -324,7 +488,7 @@ function HiiDoctorsApp() {
 
   const handleToggleLike = async (post: FeedPost) => {
     if (!currentUser || !currentProfile) {
-      handleSignIn();
+      openRoleSignIn();
       return;
     }
     const currentlyLiked = likedPostIds.has(post.postId);
@@ -368,7 +532,7 @@ function HiiDoctorsApp() {
 
   const handleAddComment = async (post: FeedPost, content: string) => {
     if (!currentUser || !currentProfile) {
-      handleSignIn();
+      openRoleSignIn();
       return;
     }
     if (post.isSeed) {
@@ -422,7 +586,7 @@ function HiiDoctorsApp() {
 
   const handleConnect = async (targetUid: string) => {
     if (!currentUser || !currentProfile) {
-      handleSignIn();
+      openRoleSignIn();
       return;
     }
     if (targetUid === currentUser.uid) return;
@@ -453,7 +617,7 @@ function HiiDoctorsApp() {
 
   const handleToggleFollow = async (targetType: 'user' | 'org', targetId: string) => {
     if (!currentUser) {
-      handleSignIn();
+      openRoleSignIn();
       return;
     }
     const key = `${targetType}:${targetId}`;
@@ -524,7 +688,12 @@ function HiiDoctorsApp() {
       await markNotificationRead(notif.notifId).catch(() => {});
     }
     if (notif.referenceType === 'network') setActiveView('network');
-    else if (notif.referenceType === 'org') handleOpenOrg(notif.referenceId);
+    else if (notif.referenceType === 'messages') {
+      if (currentUser?.uid && notif.actorUid) {
+        setActiveRecipientUid(notif.actorUid);
+      }
+      setActiveView('messages');
+    } else if (notif.referenceType === 'org') handleOpenOrg(notif.referenceId);
     else if (notif.referenceType === 'job') setActiveView('jobs');
     else setActiveView('feed');
   };
@@ -553,7 +722,7 @@ function HiiDoctorsApp() {
     await deleteOwnAccountData(currentUser.uid);
     await signOut(auth);
     setPublicProfiles((prev) => prev.filter((p) => p.uid !== currentUser.uid));
-    setActiveView('landing');
+    setActiveView('feed');
     showToast('Your account data has been removed.');
   };
 
@@ -614,6 +783,10 @@ function HiiDoctorsApp() {
     () => notifications.filter((n) => !n.isRead).length,
     [notifications]
   );
+  const unreadMessages = useMemo(
+    () => notifications.filter((n) => !n.isRead && n.type === 'message').length,
+    [notifications]
+  );
   const acceptedConnectionsCount = useMemo(
     () => connections.filter((c) => c.status === 'accepted').length,
     [connections]
@@ -631,7 +804,7 @@ function HiiDoctorsApp() {
     return organizations.find((o) => o.orgId === selectedOrgId) ?? null;
   }, [selectedOrgId, organizations]);
 
-  if (!authReady && activeView !== 'landing' && !shouldAutostart) {
+  if (!authReady && activeView !== 'feed' && activeView !== 'blogs') {
     return (
       <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center">
         <p className="text-sm text-[#64748B]">Loading HIIDOCTORS...</p>
@@ -643,24 +816,22 @@ function HiiDoctorsApp() {
     <div className="min-h-screen bg-[#F4F7FB] text-[#0F172A]">
       <TopNav
         activeView={activeView}
+        searchQuery={globalSearchQuery}
+        onSearchQueryChange={(q) => setGlobalSearchQuery(q)}
+        onSearchSubmit={(q) => {
+          setGlobalSearchQuery(q);
+          handleNavigate('search');
+        }}
         onNavigate={handleNavigate}
         isSignedIn={Boolean(currentUser)}
         isAdmin={isAdmin}
         profile={currentProfile}
         unreadNotifications={unreadNotifications}
-        onSignIn={() => handleSignIn()}
+        unreadMessages={unreadMessages}
+        onSignIn={openRoleSignIn}
         onSignOut={handleSignOut}
         authLoading={authLoading}
       />
-
-      {activeView === 'landing' && (
-        <LandingView
-          onSelectRole={(role) => handleSignIn(role)}
-          onExploreNetwork={() => handleNavigate('feed')}
-          authLoading={authLoading}
-          authError={authError}
-        />
-      )}
 
       {activeView === 'onboarding' && currentUser && (
         <OnboardingView
@@ -701,9 +872,10 @@ function HiiDoctorsApp() {
           onOpenProfile={handleOpenProfile}
           onOpenOrg={handleOpenOrg}
           onConnect={handleConnect}
+          onMessage={handleStartMessage}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
           onNavigate={(v) => handleNavigate(v)}
-          onSignIn={() => handleSignIn()}
+          onSignIn={openRoleSignIn}
           onReport={(targetType, targetId, targetLabel) =>
             setReportTarget({ targetType, targetId, targetLabel })
           }
@@ -719,13 +891,14 @@ function HiiDoctorsApp() {
           suggestedProfiles={suggestedProfiles}
           organizations={organizations}
           followedOrgIds={followedOrgIds}
-          onSignIn={() => handleSignIn()}
+          onSignIn={openRoleSignIn}
           onOpenProfile={handleOpenProfile}
           onOpenOrg={handleOpenOrg}
           onSendRequest={handleConnect}
           onAcceptRequest={handleAcceptConnection}
           onRemoveConnection={handleRemoveConnection}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
+          onMessage={handleStartMessage}
         />
       )}
 
@@ -737,11 +910,14 @@ function HiiDoctorsApp() {
           settings={settings}
           followedOrgIds={followedOrgIds}
           isSignedIn={Boolean(currentUser)}
-          onSignIn={() => handleSignIn()}
+          onSignIn={openRoleSignIn}
           onOpenProfile={handleOpenProfile}
           onOpenOrg={handleOpenOrg}
           onConnect={handleConnect}
+          onMessage={handleStartMessage}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
+          externalQuery={globalSearchQuery}
+          onExternalQueryChange={setGlobalSearchQuery}
         />
       )}
 
@@ -751,7 +927,7 @@ function HiiDoctorsApp() {
           settings={settings}
           followedOrgIds={followedOrgIds}
           isSignedIn={Boolean(currentUser)}
-          onSignIn={() => handleSignIn()}
+          onSignIn={openRoleSignIn}
           onOpenOrg={handleOpenOrg}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
           onCreateOrg={handleCreateOrg}
@@ -796,6 +972,30 @@ function HiiDoctorsApp() {
         <JobsView jobs={jobs} settings={settings} onOpenOrg={handleOpenOrg} />
       )}
 
+      {activeView === 'messages' && (
+        <MessagingView
+          isSignedIn={Boolean(currentUser)}
+          currentUid={currentUser?.uid ?? null}
+          currentProfile={currentProfile}
+          allProfiles={publicProfiles}
+          conversations={conversations}
+          activeRecipientUid={activeRecipientUid}
+          messages={activeMessages}
+          onSelectRecipient={setActiveRecipientUid}
+          onSendMessage={handleSendMessage}
+          onOpenProfile={handleOpenProfile}
+          onSignIn={openRoleSignIn}
+        />
+      )}
+
+      {activeView === 'blogs' && (
+        <BlogsView
+          selectedBlog={selectedBlog}
+          onSelectBlog={handleSelectBlog}
+          onNavigate={handleNavigate}
+        />
+      )}
+
       {activeView === 'profile' && activeProfile && (
         <ProfileView
           profile={activeProfile}
@@ -838,6 +1038,7 @@ function HiiDoctorsApp() {
           onReport={(targetType, targetId, targetLabel) =>
             setReportTarget({ targetType, targetId, targetLabel })
           }
+          onMessage={handleStartMessage}
         />
       )}
 
@@ -888,6 +1089,14 @@ function HiiDoctorsApp() {
           }}
         />
       )}
+
+      <RoleSelectModal
+        open={roleModalOpen}
+        loading={authLoading}
+        error={authError}
+        onSelectRole={handleSignInWithRole}
+        onClose={() => setRoleModalOpen(false)}
+      />
 
       {toast && (
         <div

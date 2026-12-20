@@ -15,7 +15,10 @@ interface SearchViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
   onConnect: (uid: string) => void;
+  onMessage: (uid: string) => void;
   onToggleFollowOrg: (org: Organization) => void;
+  externalQuery?: string;
+  onExternalQueryChange?: (q: string) => void;
 }
 
 export function SearchView({
@@ -29,10 +32,18 @@ export function SearchView({
   onOpenProfile,
   onOpenOrg,
   onConnect,
+  onMessage,
   onToggleFollowOrg,
+  externalQuery,
+  onExternalQueryChange,
 }: SearchViewProps) {
   const [tab, setTab] = useState<'people' | 'organizations' | 'jobs'>('people');
-  const [query, setQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState('');
+  const query = externalQuery !== undefined ? externalQuery : localQuery;
+  const setQuery = (val: string) => {
+    setLocalQuery(val);
+    if (onExternalQueryChange) onExternalQueryChange(val);
+  };
   const [specialty, setSpecialty] = useState('');
   const [location, setLocation] = useState('');
   const [minExperience, setMinExperience] = useState(0);
@@ -307,13 +318,22 @@ export function SearchView({
                       </p>
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
-                    className="px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors whitespace-nowrap self-start sm:self-center cursor-pointer"
-                  >
-                    Connect
-                  </button>
+                  <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
+                      className="px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Connect
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (isSignedIn ? onMessage(person.uid) : onSignIn())}
+                      className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Message
+                    </button>
+                  </div>
                 </div>
               ))
             )

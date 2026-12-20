@@ -14,6 +14,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidPairId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -319,11 +323,53 @@ service cloud.firestore {
         isValidId(data.recipientUid) &&
         isValidId(data.actorUid) &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 140 &&
-        data.type in ['connection_request', 'connection_accept', 'post_comment', 'post_like', 'job_posted', 'org_follow'] &&
-        isValidId(data.referenceId) &&
-        data.referenceType in ['post', 'profile', 'org', 'job', 'network'] &&
+        data.type in ['connection_request', 'connection_accept', 'post_comment', 'post_like', 'job_posted', 'org_follow', 'message'] &&
+        isValidPairId(data.referenceId) &&
+        data.referenceType in ['post', 'profile', 'org', 'job', 'network', 'messages'] &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
         data.isRead is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'conversationId', 'participantUids', 'lastMessage',
+          'lastSenderUid', 'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'conversationId', 'participantUids', 'lastMessage',
+          'lastSenderUid', 'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPairId(data.conversationId) &&
+        data.participantUids is list &&
+        data.participantUids.size() == 2 &&
+        data.participantUids[0] is string &&
+        data.participantUids[1] is string &&
+        isValidId(data.participantUids[0]) &&
+        isValidId(data.participantUids[1]) &&
+        data.participantUids[0] != data.participantUids[1] &&
+        data.lastMessage is string && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 400 &&
+        isValidId(data.lastSenderUid) &&
+        data.lastSenderUid in data.participantUids &&
+        data.lastMessageAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDirectMessage(data) {
+      return data.keys().hasAll([
+          'messageId', 'conversationId', 'senderUid',
+          'senderName', 'content', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'messageId', 'conversationId', 'senderUid',
+          'senderName', 'content', 'createdAt'
+        ]) &&
+        isValidId(data.messageId) &&
+        isValidPairId(data.conversationId) &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 140 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
         data.createdAt is timestamp;
     }
 
@@ -782,6 +828,61 @@ service cloud.firestore {
         incoming().updatedByUid == request.auth.uid &&
         incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Direct Messaging (Strictly scoped to the 2 conversation participants)
+    // ------------------------------------------------------------------
+    match /conversations/{conversationId} {
+      allow get: if isValidPairId(conversationId) && isSignedIn() &&
+        request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() &&
+        request.auth.uid in existing().participantUids;
+      allow create: if isVerifiedUser() &&
+        isValidPairId(conversationId) &&
+        isValidConversation(incoming()) &&
+        incoming().conversationId == conversationId &&
+        incoming().participantUids[0] < incoming().participantUids[1] &&
+        incoming().conversationId == (incoming().participantUids[0] + '_' + incoming().participantUids[1]) &&
+        request.auth.uid in incoming().participantUids &&
+        incoming().lastSenderUid == request.auth.uid &&
+        incoming().lastMessageAt == request.time &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidPairId(conversationId) &&
+        isValidConversation(incoming()) &&
+        request.auth.uid in existing().participantUids &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().participantUids == existing().participantUids &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastSenderUid == request.auth.uid &&
+        incoming().lastMessageAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastMessage', 'lastSenderUid', 'lastMessageAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidPairId(conversationId) && isValidId(messageId) && isSignedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+        allow list: if isSignedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+        allow create: if isVerifiedUser() &&
+          isValidPairId(conversationId) &&
+          isValidId(messageId) &&
+          isValidDirectMessage(incoming()) &&
+          incoming().conversationId == conversationId &&
+          incoming().messageId == messageId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+        allow update: if false;
+        allow delete: if isValidPairId(conversationId) && isValidId(messageId) && isSignedIn() &&
+          isOwner(existing().senderUid) &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+      }
     }
   }
 }
