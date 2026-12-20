@@ -1,3 +1,4 @@
+export type { AdminAccess, AdminRole } from './utils/adminAuth';
 export type AccountType = 'doctor' | 'user';
 export type AuthorAccountType = 'doctor' | 'user' | 'org';
 export type ConnectionStatus = 'pending' | 'accepted';

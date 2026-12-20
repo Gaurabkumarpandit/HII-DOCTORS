@@ -282,9 +282,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["messageId", "conversationId", "senderUid", "senderName", "content", "createdAt"]
+    },
+    "AdminRoleRecord": {
+      "title": "Platform Admin Role Record",
+      "description": "Server-provisioned RBAC record controlling admin and moderator privileges. Client writes are unconditionally denied.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "moderator", "support"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "isActive"]
     }
   },
   "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRoleRecord" },
+      "description": "Protected RBAC role assignments. Read by owner or admin; all client writes denied."
+    },
     "/profiles/{uid}": {
       "schema": { "$ref": "#/entities/Profile" },
       "description": "Public non-PII profiles for doctors and general users."

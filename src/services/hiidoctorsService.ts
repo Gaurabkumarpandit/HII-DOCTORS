@@ -19,6 +19,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   AccountType,
+  AdminAccess,
   AppNotification,
   ConnectionRecord,
   Conversation,
@@ -33,6 +34,8 @@ import type {
   ReportStatus,
   ReportTargetType,
 } from '../types';
+import { DENIED_ADMIN_ACCESS, resolveAdminAccess } from '../utils/adminAuth';
+import { enforceClientRateLimit } from '../utils/rateLimit';
 import {
   buildLastMessagePreview,
   getConversationId,
@@ -55,10 +58,18 @@ function genId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-export function isCurrentUserAdmin(): boolean {
+export async function fetchAdminAccess(uid: string): Promise<AdminAccess> {
   const user = auth.currentUser;
-  if (!user) return false;
-  return user.email === 'gaurabkumarpandit9706@gmail.com' && user.emailVerified;
+  if (!user || user.uid !== uid || !user.emailVerified) {
+    return DENIED_ADMIN_ACCESS;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    if (!snap.exists()) return DENIED_ADMIN_ACCESS;
+    return resolveAdminAccess(snap.data() as Record<string, unknown>);
+  } catch {
+    return DENIED_ADMIN_ACCESS;
+  }
 }
 
 export async function fetchPublicProfiles(): Promise<PublicProfile[]> {
@@ -261,6 +272,7 @@ export async function createFeedPost(input: {
 }): Promise<FeedPost> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in to share an update.');
+  enforceClientRateLimit('post', uid);
   const postId = genId('post');
   const content = sanitizePlainText(input.content, LIMITS.POST_MAX);
   const hashtags = extractHashtags(content);
@@ -359,6 +371,7 @@ export async function addPostComment(input: {
 }): Promise<PostComment> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in to comment.');
+  enforceClientRateLimit('comment', uid);
   const commentId = genId('cmt');
   const data: Record<string, unknown> = {
     commentId,
@@ -424,6 +437,7 @@ export async function sendConnectionRequest(targetUid: string, actorName: string
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in to connect.');
   if (uid === targetUid) throw new Error('Cannot connect with yourself.');
+  enforceClientRateLimit('connection', uid);
   const connectionId = getConnectionId(uid, targetUid);
   const data = {
     connectionId,
@@ -666,6 +680,7 @@ export async function submitReport(input: {
 }): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in to submit a report.');
+  enforceClientRateLimit('report', uid);
   const reportId = genId('rpt');
   try {
     await setDoc(doc(db, 'reports', reportId), {
@@ -749,11 +764,34 @@ export async function savePlatformSettings(settings: PlatformSettings): Promise<
 }
 
 export async function deleteOwnAccountData(uid: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid) {
+    throw new Error('You can only delete your own account data.');
+  }
   try {
-    const batch = writeBatch(db);
-    batch.delete(doc(db, 'profiles', uid));
-    batch.delete(doc(db, 'usersPrivate', uid));
-    await batch.commit();
+    const refsToDelete = [doc(db, 'profiles', uid), doc(db, 'usersPrivate', uid)];
+
+    const [followsSnap, notifsSnap, connsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'follows'), where('followerUid', '==', uid), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'connections'), where('participantUids', 'array-contains', uid), limit(100))).catch(() => null),
+    ]);
+
+    for (const snap of [followsSnap, notifsSnap, connsSnap]) {
+      if (!snap) continue;
+      for (const d of snap.docs) {
+        refsToDelete.push(d.ref);
+      }
+    }
+
+    // Delete in chunks well under Firestore's 500-write batch limit.
+    for (let i = 0; i < refsToDelete.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const ref of refsToDelete.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `profiles/${uid}`);
   }
@@ -813,6 +851,7 @@ export async function sendDirectMessage(input: {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in to send messages.');
   if (uid === input.recipientUid) throw new Error('Cannot message yourself.');
+  enforceClientRateLimit('message', uid);
 
   const check = validateMessageContent(input.content);
   if (!check.valid) throw new Error(check.error || 'Message cannot be empty.');

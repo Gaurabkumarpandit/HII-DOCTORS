@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  AdminRole,
   FeedPost,
   ModerationReport,
   Organization,
@@ -15,6 +16,8 @@ interface AdminDashboardViewProps {
   posts: FeedPost[];
   reports: ModerationReport[];
   settings: PlatformSettings;
+  adminRole?: AdminRole | null;
+  canManagePlatform?: boolean;
   onToggleUserActive: (uid: string, nextActive: boolean) => void;
   onDeletePost: (postId: string) => void;
   onDeleteOrg: (orgId: string) => void;
@@ -30,6 +33,8 @@ export function AdminDashboardView({
   posts,
   reports,
   settings,
+  adminRole = 'admin',
+  canManagePlatform = true,
   onToggleUserActive,
   onDeletePost,
   onDeleteOrg,
@@ -38,7 +43,9 @@ export function AdminDashboardView({
   onOpenProfile,
   onOpenOrg,
 }: AdminDashboardViewProps) {
-  const [section, setSection] = useState<'users' | 'orgs' | 'posts' | 'reports' | 'settings'>('users');
+  const [section, setSection] = useState<'users' | 'orgs' | 'posts' | 'reports' | 'settings'>(
+    canManagePlatform ? 'users' : 'posts'
+  );
   const [userFilter, setUserFilter] = useState('');
   const [specialtiesText, setSpecialtiesText] = useState(settings.specialties.join(', '));
   const [industriesText, setIndustriesText] = useState(settings.industries.join(', '));
@@ -59,30 +66,53 @@ export function AdminDashboardView({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onSaveSettings({
-      specialties: parseCommaTags(specialtiesText, 50),
-      industries: parseCommaTags(industriesText, 30),
-    });
-    setSavedNotice('Platform categories saved.');
+    try {
+      await onSaveSettings({
+        specialties: parseCommaTags(specialtiesText, 50),
+        industries: parseCommaTags(industriesText, 30),
+      });
+      setSavedNotice('Platform categories saved.');
+    } catch {
+      setSavedNotice('Permission denied or failed to save.');
+    }
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => setSavedNotice(''), 3000);
   };
 
-  const navItems: { id: typeof section; label: string; count?: number }[] = [
-    { id: 'users', label: 'Users', count: profiles.length },
-    { id: 'orgs', label: 'Organizations', count: organizations.length },
-    { id: 'posts', label: 'Posts', count: posts.length },
-    { id: 'reports', label: 'Reports', count: reports.filter((r) => r.status === 'open').length },
-    { id: 'settings', label: 'Settings' },
-  ];
+  const navItems: { id: typeof section; label: string; count?: number }[] = canManagePlatform
+    ? [
+        { id: 'users', label: 'Users', count: profiles.length },
+        { id: 'orgs', label: 'Organizations', count: organizations.length },
+        { id: 'posts', label: 'Posts', count: posts.length },
+        { id: 'reports', label: 'Reports', count: reports.filter((r) => r.status === 'open').length },
+        { id: 'settings', label: 'Settings' },
+      ]
+    : [
+        { id: 'posts', label: 'Posts', count: posts.length },
+        { id: 'reports', label: 'Reports', count: reports.filter((r) => r.status === 'open').length },
+      ];
+
+  const roleLabel =
+    adminRole === 'super_admin'
+      ? 'Super Admin'
+      : adminRole === 'moderator'
+        ? 'Moderator'
+        : 'Admin';
 
   return (
     <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 lg:py-8">
-      <div className="mb-6">
-        <h1 className="font-display text-2xl font-bold text-[#0F172A]">Admin Moderation Console</h1>
-        <p className="text-sm text-[#64748B] mt-1">
-          Manage accounts, organization pages, public posts, reports, and platform taxonomy.
-        </p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#0F172A]">Admin Moderation Console</h1>
+          <p className="text-sm text-[#64748B] mt-1">
+            {canManagePlatform
+              ? 'Manage accounts, organization pages, public posts, reports, and platform taxonomy.'
+              : 'Review reported content and moderate public posts.'}
+          </p>
+        </div>
+        <span className="text-xs font-semibold uppercase tracking-wide px-3 py-1 rounded-full bg-[#EBF3FE] text-[#0B5ED7] border border-[#BFDBFE]">
+          {roleLabel}
+        </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

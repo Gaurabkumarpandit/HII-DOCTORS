@@ -135,7 +135,10 @@ export function SettingsView({
       <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-3">
         <h2 className="font-display text-base font-semibold text-[#B91C1C]">Delete Account Data</h2>
         <p className="text-sm text-[#475569]">
-          Permanently remove your public profile and private account metadata from HIIDOCTORS.
+          Permanently remove your public profile, private account metadata, follows, connections,
+          and received notifications from HIIDOCTORS. Public posts/comments you authored and
+          messages inside shared conversations remain unless deleted individually. To revoke Google
+          sign-in access, remove HIIDOCTORS in your Google Account security settings.
         </p>
         {!confirmDelete ? (
           <button

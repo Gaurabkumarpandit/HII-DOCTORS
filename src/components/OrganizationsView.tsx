@@ -646,7 +646,7 @@ export function OrganizationDetailView({
                 {job.applicationLink && (
                   <p className="text-xs text-[#0B5ED7] pt-1">
                     Contact / Apply:{' '}
-                    {job.applicationLink.startsWith('http') ? (
+                    {job.applicationLink.startsWith('https://') ? (
                       <a href={job.applicationLink} target="_blank" rel="noopener noreferrer" className="hover:underline">
                         {job.applicationLink}
                       </a>

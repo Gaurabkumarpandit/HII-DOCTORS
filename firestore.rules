@@ -38,16 +38,34 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function adminDocData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function hasActiveAdminRecord() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        (!('isActive' in adminDocData()) || adminDocData().isActive == true);
+    }
+
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'gaurabkumarpandit9706@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return hasActiveAdminRecord() &&
+        (!('role' in adminDocData()) || adminDocData().role in ['super_admin', 'admin']);
+    }
+
+    function isModeratorOrAdmin() {
+      return hasActiveAdminRecord() &&
+        (!('role' in adminDocData()) || adminDocData().role in ['super_admin', 'admin', 'moderator']);
     }
 
     function isOrgAdmin(orgId) {
       return isVerifiedUser() &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/admins/$(request.auth.uid));
+    }
+
+    function isAccountActive() {
+      return !exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.isActive == true;
     }
 
     function isOptionalString(data, key, maxLen) {
@@ -74,6 +92,18 @@ service cloud.firestore {
           data[key].size() == 0 ||
           data[key].matches('^https://.*') ||
           data[key].matches('^/src/assets/images/.*')
+        )
+      );
+    }
+
+    function isSafeApplicationLink(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is string &&
+        data[key].size() <= maxLen &&
+        (
+          data[key].size() == 0 ||
+          data[key].matches('^https://.*') ||
+          data[key].matches('^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$')
         )
       );
     }
@@ -302,7 +332,7 @@ service cloud.firestore {
         isOptionalString(data, 'specialty', 100) &&
         data.experienceRequired is string && data.experienceRequired.size() >= 1 && data.experienceRequired.size() <= 80 &&
         data.description is string && data.description.size() >= 5 && data.description.size() <= 2500 &&
-        isOptionalString(data, 'applicationLink', 300) &&
+        isSafeApplicationLink(data, 'applicationLink', 300) &&
         isValidId(data.createdByUid) &&
         data.isPublic is bool &&
         data.isActive is bool &&
@@ -425,6 +455,8 @@ service cloud.firestore {
         incoming().uid == uid &&
         incoming().uid == request.auth.uid &&
         incoming().isActive == true &&
+        (!('connectionsCount' in incoming()) || incoming().connectionsCount == 0) &&
+        (!('followersCount' in incoming()) || incoming().followersCount == 0) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
@@ -437,6 +469,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(uid) &&
+            existing().isActive == true &&
             incoming().isActive == existing().isActive &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'accountType', 'isPublic', 'onboardingCompleted',
@@ -446,12 +479,14 @@ service cloud.firestore {
               'about', 'achievements', 'surgeriesCount', 'proceduresCount',
               'otherMetricsLabel', 'otherMetricsCount', 'skills',
               'previousExperience', 'contactWebsite', 'age', 'gender',
-              'location', 'linkedinUrl', 'connectionsCount',
-              'followersCount', 'updatedAt'
+              'location', 'linkedinUrl', 'updatedAt'
             ])
           )
         );
-      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow delete: if isValidId(uid) && (
+        isAdmin() ||
+        (isOwner(uid) && existing().isActive == true)
+      );
     }
 
     // ------------------------------------------------------------------
@@ -485,7 +520,10 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'emailVerified', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow delete: if isValidId(uid) && (
+        isAdmin() ||
+        (isOwner(uid) && isAccountActive())
+      );
     }
 
     // ------------------------------------------------------------------
@@ -495,6 +533,7 @@ service cloud.firestore {
       allow get: if isValidId(orgId) && (existing().isPublic == true || isOrgAdmin(orgId) || isAdmin());
       allow list: if existing().isPublic == true || isAdmin();
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(orgId) &&
         isValidOrganization(incoming()) &&
         incoming().orgId == orgId &&
@@ -514,6 +553,7 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
+            isAccountActive() &&
             isOrgAdmin(orgId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'industry', 'description', 'location', 'website',
@@ -521,6 +561,7 @@ service cloud.firestore {
             ])
           ) ||
           (
+            isAccountActive() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
             (
               (incoming().followersCount == existing().followersCount + 1 &&
@@ -533,8 +574,10 @@ service cloud.firestore {
       allow delete: if isValidId(orgId) && (isOrgAdmin(orgId) || isAdmin());
 
       match /admins/{memberUid} {
-        allow get: if isValidId(orgId) && isValidId(memberUid) && isSignedIn();
-        allow list: if isSignedIn() && existing().orgId == orgId;
+        allow get: if isValidId(orgId) && isValidId(memberUid) && isSignedIn() &&
+          (isOwner(memberUid) || isOrgAdmin(orgId) || isAdmin());
+        allow list: if isSignedIn() &&
+          (isOwner(existing().memberUid) || isOrgAdmin(orgId) || isAdmin());
         allow create: if isVerifiedUser() &&
           isValidId(orgId) &&
           isValidId(memberUid) &&
@@ -544,19 +587,37 @@ service cloud.firestore {
           incoming().addedByUid == request.auth.uid &&
           incoming().createdAt == request.time &&
           (
-            (incoming().role == 'owner' && memberUid == request.auth.uid &&
+            (isAccountActive() && incoming().role == 'owner' && memberUid == request.auth.uid &&
               getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid) ||
-            isOrgAdmin(orgId) ||
+            (isAccountActive() && isOrgAdmin(orgId) && incoming().role == 'admin') ||
             isAdmin()
           );
-        allow update: if isValidId(orgId) && isValidId(memberUid) && isValidOrgAdmin(incoming()) &&
-          (isAdmin() || get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid) &&
+        allow update: if isVerifiedUser() &&
+          isValidId(orgId) &&
+          isValidId(memberUid) &&
+          isValidOrgAdmin(incoming()) &&
+          (
+            isAdmin() ||
+            (
+              isAccountActive() &&
+              get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid &&
+              memberUid != request.auth.uid &&
+              incoming().role == 'admin'
+            )
+          ) &&
           incoming().orgId == existing().orgId &&
           incoming().memberUid == existing().memberUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['role']);
         allow delete: if isValidId(orgId) && isValidId(memberUid) &&
-          (isAdmin() || get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid);
+          (
+            isAdmin() ||
+            (
+              isAccountActive() &&
+              get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid &&
+              memberUid != request.auth.uid
+            )
+          );
       }
 
       match /followers/{followerUid} {
@@ -564,6 +625,7 @@ service cloud.firestore {
           (isOwner(followerUid) || isOrgAdmin(orgId) || isAdmin());
         allow list: if isSignedIn() && (isOrgAdmin(orgId) || isAdmin() || existing().followerUid == request.auth.uid);
         allow create: if isVerifiedUser() &&
+          isAccountActive() &&
           isValidId(orgId) &&
           isValidId(followerUid) &&
           isValidOrgFollower(incoming()) &&
@@ -581,9 +643,10 @@ service cloud.firestore {
     // Posts, Likes & Comments
     // ------------------------------------------------------------------
     match /posts/{postId} {
-      allow get: if isValidId(postId) && (existing().isPublic == true || isOwner(existing().authorUid) || isAdmin());
-      allow list: if existing().isPublic == true || isAdmin();
+      allow get: if isValidId(postId) && (existing().isPublic == true || isOwner(existing().authorUid) || isModeratorOrAdmin());
+      allow list: if existing().isPublic == true || isModeratorOrAdmin();
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(postId) &&
         isValidPost(incoming()) &&
         incoming().postId == postId &&
@@ -607,10 +670,12 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
+            isAccountActive() &&
             isOwner(existing().authorUid) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'hashtags', 'isPublic', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'hashtags', 'isPublic', 'updatedAt'])
           ) ||
           (
+            isAccountActive() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
             (
               (incoming().likesCount == existing().likesCount + 1 &&
@@ -620,17 +685,20 @@ service cloud.firestore {
             )
           ) ||
           (
+            isAccountActive() &&
+            existing().isPublic == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
             incoming().commentsCount == existing().commentsCount + 1
           )
         );
       allow delete: if isValidId(postId) &&
-        (isOwner(existing().authorUid) || (('orgId' in existing()) && isValidId(existing().orgId) && isOrgAdmin(existing().orgId)) || isAdmin());
+        (isOwner(existing().authorUid) || (('orgId' in existing()) && isValidId(existing().orgId) && isOrgAdmin(existing().orgId)) || isModeratorOrAdmin());
 
       match /likes/{likerUid} {
         allow get: if isValidId(postId) && isValidId(likerUid) && isSignedIn() && (isOwner(likerUid) || isAdmin());
         allow list: if isSignedIn() && (existing().likerUid == request.auth.uid || isAdmin());
         allow create: if isVerifiedUser() &&
+          isAccountActive() &&
           isValidId(postId) &&
           isValidId(likerUid) &&
           isValidPostLike(incoming()) &&
@@ -647,6 +715,7 @@ service cloud.firestore {
         allow get: if isValidId(postId) && isValidId(commentId);
         allow list: if existing().postId == postId;
         allow create: if isVerifiedUser() &&
+          isAccountActive() &&
           isValidId(postId) &&
           isValidId(commentId) &&
           isValidPostComment(incoming()) &&
@@ -657,7 +726,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/posts/$(postId));
         allow update: if false;
         allow delete: if isValidId(postId) && isValidId(commentId) &&
-          (isOwner(existing().authorUid) || isAdmin());
+          (isOwner(existing().authorUid) || isModeratorOrAdmin());
       }
     }
 
@@ -670,6 +739,7 @@ service cloud.firestore {
       allow list: if isSignedIn() &&
         (request.auth.uid in existing().participantUids || isAdmin());
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(connectionId) &&
         isValidConnection(incoming()) &&
         incoming().connectionId == connectionId &&
@@ -689,6 +759,7 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
+            isAccountActive() &&
             existing().status == 'pending' &&
             existing().addresseeUid == request.auth.uid &&
             incoming().status == 'accepted' &&
@@ -708,6 +779,7 @@ service cloud.firestore {
       allow list: if isSignedIn() &&
         (existing().followerUid == request.auth.uid || existing().targetId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(followId) &&
         isValidFollow(incoming()) &&
         incoming().followId == followId &&
@@ -724,6 +796,7 @@ service cloud.firestore {
       allow get: if isValidId(jobId) && (existing().isPublic == true || isOrgAdmin(existing().orgId) || isAdmin());
       allow list: if existing().isPublic == true || isAdmin();
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(jobId) &&
         isValidJob(incoming()) &&
         incoming().jobId == jobId &&
@@ -744,6 +817,7 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
+            isAccountActive() &&
             isOrgAdmin(existing().orgId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'department', 'location', 'specialty',
@@ -764,10 +838,12 @@ service cloud.firestore {
       allow list: if isSignedIn() &&
         (existing().recipientUid == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(notifId) &&
         isValidNotification(incoming()) &&
         incoming().notifId == notifId &&
         incoming().actorUid == request.auth.uid &&
+        incoming().recipientUid != request.auth.uid &&
         incoming().isRead == false &&
         incoming().createdAt == request.time;
       allow update: if isVerifiedUser() &&
@@ -794,9 +870,10 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /reports/{reportId} {
       allow get: if isValidId(reportId) && isSignedIn() &&
-        (isOwner(existing().reporterUid) || isAdmin());
-      allow list: if isSignedIn() && (existing().reporterUid == request.auth.uid || isAdmin());
+        (isOwner(existing().reporterUid) || isModeratorOrAdmin());
+      allow list: if isSignedIn() && (existing().reporterUid == request.auth.uid || isModeratorOrAdmin());
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidId(reportId) &&
         isValidReport(incoming()) &&
         incoming().reportId == reportId &&
@@ -804,7 +881,7 @@ service cloud.firestore {
         incoming().status == 'open' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() &&
+      allow update: if isModeratorOrAdmin() &&
         isValidId(reportId) &&
         isValidReport(incoming()) &&
         existing().status == 'open' &&
@@ -817,10 +894,10 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // Platform Settings (Public Read, Admin Write)
+    // Platform Settings (Public Read for 'platform' doc, Admin Write)
     // ------------------------------------------------------------------
     match /settings/{settingId} {
-      allow get: if isValidId(settingId);
+      allow get: if settingId == 'platform';
       allow list: if false;
       allow create, update: if isAdmin() &&
         isValidId(settingId) &&
@@ -839,6 +916,7 @@ service cloud.firestore {
       allow list: if isSignedIn() &&
         request.auth.uid in existing().participantUids;
       allow create: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidPairId(conversationId) &&
         isValidConversation(incoming()) &&
         incoming().conversationId == conversationId &&
@@ -850,6 +928,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
+        isAccountActive() &&
         isValidPairId(conversationId) &&
         isValidConversation(incoming()) &&
         request.auth.uid in existing().participantUids &&
@@ -870,6 +949,7 @@ service cloud.firestore {
         allow list: if isSignedIn() &&
           request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow create: if isVerifiedUser() &&
+          isAccountActive() &&
           isValidPairId(conversationId) &&
           isValidId(messageId) &&
           isValidDirectMessage(incoming()) &&

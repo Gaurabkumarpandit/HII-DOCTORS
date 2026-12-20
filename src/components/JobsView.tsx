@@ -101,7 +101,7 @@ export function JobsView({ jobs, settings, onOpenOrg }: JobsViewProps) {
               <p className="text-sm text-[#334155] leading-relaxed">{job.description}</p>
               {job.applicationLink && (
                 <div className="pt-2">
-                  {job.applicationLink.startsWith('http') ? (
+                  {job.applicationLink.startsWith('https://') ? (
                     <a
                       href={job.applicationLink}
                       target="_blank"

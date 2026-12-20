@@ -77,6 +77,7 @@ import {
   deleteOrganization,
   deleteOwnAccountData,
   deletePost,
+  fetchAdminAccess,
   fetchAdminReports,
   fetchFeedPosts,
   fetchJobs,
@@ -88,7 +89,6 @@ import {
   fetchUserConnections,
   fetchUserFollows,
   fetchUserProfile,
-  isCurrentUserAdmin,
   markNotificationRead,
   removeConnection,
   resolveReport,
@@ -103,8 +103,10 @@ import {
   toggleUserActiveStatus,
   upsertUserProfile,
 } from './services/hiidoctorsService';
+import { DENIED_ADMIN_ACCESS } from './utils/adminAuth';
 import type {
   AccountType,
+  AdminAccess,
   AppNotification,
   AppView,
   ConnectionRecord,
@@ -180,6 +182,7 @@ function HiiDoctorsApp() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentProfile, setCurrentProfile] = useState<PublicProfile | null>(null);
+  const [adminAccess, setAdminAccess] = useState<AdminAccess>(DENIED_ADMIN_ACCESS);
   const [pendingRole, setPendingRole] = useState<AccountType>('doctor');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -224,10 +227,7 @@ function HiiDoctorsApp() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   };
 
-  const isAdmin = useMemo(() => {
-    void currentUser;
-    return isCurrentUserAdmin();
-  }, [currentUser]);
+  const isAdmin = adminAccess.isAdmin || adminAccess.isModerator;
 
   // Initial Firestore connectivity probe & public catalog load
   useEffect(() => {
@@ -269,6 +269,7 @@ function HiiDoctorsApp() {
       setAuthReady(true);
       if (!user) {
         setCurrentProfile(null);
+        setAdminAccess(DENIED_ADMIN_ACCESS);
         setConnections([]);
         setFollows(new Set());
         setNotifications([]);
@@ -280,13 +281,15 @@ function HiiDoctorsApp() {
       }
 
       try {
-        const [myProf, myConns, myFollows, myNotifs] = await Promise.all([
+        const [myProf, myConns, myFollows, myNotifs, myAdmin] = await Promise.all([
           fetchUserProfile(user.uid).catch(() => null),
           fetchUserConnections(user.uid).catch(() => [] as ConnectionRecord[]),
           fetchUserFollows(user.uid).catch(() => [] as string[]),
           fetchNotifications(user.uid).catch(() => [] as AppNotification[]),
+          fetchAdminAccess(user.uid).catch(() => DENIED_ADMIN_ACCESS),
         ]);
         setCurrentProfile(myProf);
+        setAdminAccess(myAdmin);
         setConnections(myConns);
         setFollows(new Set(myFollows));
         setNotifications(
@@ -300,9 +303,11 @@ function HiiDoctorsApp() {
         } else {
           setActiveView('onboarding');
         }
-        if (isCurrentUserAdmin()) {
+        if (myAdmin.isAdmin || myAdmin.isModerator) {
           const liveReports = await fetchAdminReports().catch(() => [] as ModerationReport[]);
           setReports(liveReports);
+        } else {
+          setReports([]);
         }
       } catch (err) {
         if (import.meta.env.DEV) {
@@ -582,6 +587,7 @@ function HiiDoctorsApp() {
         // Revert optimistic update on error
         setLikedPostIds(likedPostIds);
         setPosts((prev) => prev.map((p) => (p.postId === post.postId ? post : p)));
+        showToast('Could not update like. Check your connection or account status.');
       }
     }
   };
@@ -771,9 +777,15 @@ function HiiDoctorsApp() {
 
   const handleDeleteJob = async (jobId: string) => {
     const target = jobs.find((j) => j.jobId === jobId);
+    const previous = jobs;
     setJobs((prev) => prev.filter((j) => j.jobId !== jobId));
-    if (target && !target.isSeed) await deleteJob(jobId);
-    showToast('Job listing removed.');
+    try {
+      if (target && !target.isSeed) await deleteJob(jobId);
+      showToast('Job listing removed.');
+    } catch {
+      setJobs(previous);
+      showToast('Unable to remove job listing. Permission denied or offline.');
+    }
   };
 
   const handleMarkNotificationRead = async (notif: AppNotification) => {
@@ -815,35 +827,82 @@ function HiiDoctorsApp() {
 
   const handleDeleteAccount = async () => {
     if (!currentUser) return;
-    await deleteOwnAccountData(currentUser.uid);
-    await signOut(auth);
-    setPublicProfiles((prev) => prev.filter((p) => p.uid !== currentUser.uid));
-    setActiveView('feed');
-    showToast('Your account data has been removed.');
+    try {
+      await deleteOwnAccountData(currentUser.uid);
+      await signOut(auth);
+      setPublicProfiles((prev) => prev.filter((p) => p.uid !== currentUser.uid));
+      setActiveView('feed');
+      showToast('Your account data has been removed.');
+    } catch {
+      showToast(
+        currentProfile?.isActive === false
+          ? 'Suspended accounts cannot self-delete. Contact support.'
+          : 'Unable to delete account data right now. Please try again.'
+      );
+    }
   };
 
   const handleToggleUserActive = async (uid: string, nextActive: boolean) => {
-    await toggleUserActiveStatus(uid, nextActive);
+    if (!adminAccess.isAdmin) {
+      showToast('Admin authorization required.');
+      return;
+    }
+    const previous = publicProfiles;
     setPublicProfiles((prev) => prev.map((p) => (p.uid === uid ? { ...p, isActive: nextActive } : p)));
-    showToast(nextActive ? 'Account reactivated.' : 'Account blocked.');
+    try {
+      await toggleUserActiveStatus(uid, nextActive);
+      showToast(nextActive ? 'Account reactivated.' : 'Account blocked.');
+    } catch {
+      setPublicProfiles(previous);
+      showToast('Unable to update account status. Permission denied or offline.');
+    }
   };
 
   const handleDeleteOrg = async (orgId: string) => {
+    if (!adminAccess.isAdmin) {
+      showToast('Admin authorization required.');
+      return;
+    }
     const target = organizations.find((o) => o.orgId === orgId);
+    const previous = organizations;
     setOrganizations((prev) => prev.filter((o) => o.orgId !== orgId));
-    if (target && !target.isSeed) await deleteOrganization(orgId);
-    showToast('Organization removed.');
+    try {
+      if (target && !target.isSeed) await deleteOrganization(orgId);
+      showToast('Organization removed.');
+    } catch {
+      setOrganizations(previous);
+      showToast('Unable to remove organization. Permission denied or offline.');
+    }
   };
 
   const handleResolveReport = async (reportId: string, status: ReportStatus) => {
-    await resolveReport(reportId, status);
+    if (!adminAccess.isAdmin && !adminAccess.isModerator) {
+      showToast('Moderator or admin authorization required.');
+      return;
+    }
+    const previous = reports;
     setReports((prev) => prev.map((r) => (r.reportId === reportId ? { ...r, status } : r)));
-    showToast(`Report marked ${status}.`);
+    try {
+      await resolveReport(reportId, status);
+      showToast(`Report marked ${status}.`);
+    } catch {
+      setReports(previous);
+      showToast('Unable to update report. Permission denied or offline.');
+    }
   };
 
   const handleSaveSettings = async (next: PlatformSettings) => {
-    await savePlatformSettings(next);
-    setSettings(next);
+    if (!adminAccess.isAdmin) {
+      showToast('Admin authorization required.');
+      return;
+    }
+    try {
+      await savePlatformSettings(next);
+      setSettings(next);
+    } catch {
+      showToast('Unable to save platform settings. Permission denied or offline.');
+      throw new Error('Platform settings save denied.');
+    }
   };
 
   // Derived view helpers
@@ -948,6 +1007,18 @@ function HiiDoctorsApp() {
         >
           <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>You are offline. Viewing loaded content — posting and messaging require a connection.</span>
+        </div>
+      )}
+
+      {currentUser && currentProfile?.isActive === false && (
+        <div
+          role="alert"
+          className="bg-[#FEF2F2] border-b border-[#FCA5A5] text-[#991B1B] px-4 py-2.5 text-xs font-medium flex items-center justify-center gap-2 text-center"
+        >
+          <span>
+            Your account is currently suspended. Creating posts, commenting, connecting, and editing
+            your profile are disabled. Contact support to appeal.
+          </span>
         </div>
       )}
 
@@ -1194,6 +1265,8 @@ function HiiDoctorsApp() {
           posts={posts}
           reports={reports}
           settings={settings}
+          adminRole={adminAccess.role}
+          canManagePlatform={adminAccess.isAdmin}
           onToggleUserActive={handleToggleUserActive}
           onDeletePost={handleDeletePost}
           onDeleteOrg={handleDeleteOrg}
