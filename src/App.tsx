@@ -468,13 +468,13 @@ function HiiDoctorsApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCreatePost = async (content: string, imageUrl?: string) => {
+  const handleCreatePost = async (content: string) => {
     if (!currentUser || !currentProfile) {
       showToast('Complete your profile before posting.');
       setActiveView('onboarding');
       return;
     }
-    const created = await createFeedPost({ content, imageUrl, authorProfile: currentProfile });
+    const created = await createFeedPost({ content, authorProfile: currentProfile });
     setPosts((prev) => [created, ...prev]);
     showToast('Update published to feed.');
   };

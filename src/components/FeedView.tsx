@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Flag, MessageSquare, Send, ThumbsUp, Trash2 } from 'lucide-react';
 import type { FeedPost, Organization, PostComment, PublicProfile, ReportTargetType } from '../types';
-import { formatRelativeDate, isSafeMediaUrl } from '../utils/validation';
+import { formatRelativeDate } from '../utils/validation';
 import { Avatar } from './Avatar';
 
 interface PostCardProps {
@@ -41,7 +41,6 @@ export function PostCard({
   const [showAllComments, setShowAllComments] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const canDelete = Boolean(currentUid && (post.authorUid === currentUid || isAdmin));
 
@@ -150,18 +149,6 @@ export function PostCard({
       <p className="text-[15px] text-[#1E293B] leading-relaxed whitespace-pre-wrap mb-4">
         {renderContent(post.content)}
       </p>
-
-      {post.imageUrl && !imageError && (
-        <div className="mb-4 rounded-lg overflow-hidden border border-[#DCE4EE] bg-[#EEF3F8]">
-          <img
-            src={post.imageUrl}
-            alt={`Attachment shared by ${post.authorName}`}
-            referrerPolicy="no-referrer"
-            onError={() => setImageError(true)}
-            className="w-full max-h-[420px] object-cover"
-          />
-        </div>
-      )}
 
       <div className="flex items-center justify-between text-xs text-[#64748B] pb-3 border-b border-[#EEF3F8] tabular-nums">
         <span>{post.likesCount} {post.likesCount === 1 ? 'like' : 'likes'}</span>
@@ -275,7 +262,7 @@ interface FeedViewProps {
   connectionsCount: number;
   loading: boolean;
   onSetHashtagFilter: (tag: string) => void;
-  onCreatePost: (content: string, imageUrl?: string) => Promise<void>;
+  onCreatePost: (content: string) => Promise<void>;
   onToggleLike: (post: FeedPost) => void;
   onLoadComments: (postId: string) => void;
   onAddComment: (post: FeedPost, content: string) => Promise<void>;
@@ -321,8 +308,6 @@ export function FeedView({
   onReport,
 }: FeedViewProps) {
   const [composerText, setComposerText] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
-  const [showImageInput, setShowImageInput] = useState(false);
   const [postError, setPostError] = useState('');
   const [posting, setPosting] = useState(false);
 
@@ -337,17 +322,11 @@ export function FeedView({
       setPostError('Write something to share with your network.');
       return;
     }
-    if (imageUrl.trim() && !isSafeMediaUrl(imageUrl)) {
-      setPostError('Image URL must start with https://');
-      return;
-    }
     setPostError('');
     setPosting(true);
     try {
-      await onCreatePost(trimmed, imageUrl.trim() || undefined);
+      await onCreatePost(trimmed);
       setComposerText('');
-      setImageUrl('');
-      setShowImageInput(false);
     } catch (err) {
       setPostError(err instanceof Error ? err.message : 'Unable to publish update.');
     } finally {
@@ -468,38 +447,19 @@ export function FeedView({
               placeholder="What do you want to talk about? Add #hashtags..."
               className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] resize-y"
             />
-            {showImageInput && (
-              <div className="mt-3">
-                <label htmlFor="feed-image-url" className="block text-xs font-medium text-[#475569] mb-1">
-                  Image URL (https://)
-                </label>
-                <input
-                  id="feed-image-url"
-                  type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
-                />
-              </div>
-            )}
             {postError && (
               <p role="alert" className="text-xs text-[#B91C1C] mt-2">
                 {postError}
               </p>
             )}
             <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-[#EEF3F8]">
-              <button
-                type="button"
-                onClick={() => setShowImageInput((prev) => !prev)}
-                className="text-xs font-medium text-[#475569] hover:text-[#0B5ED7] cursor-pointer"
-              >
-                {showImageInput ? 'Remove Image URL' : 'Attach Image URL'}
-              </button>
+              <p className="text-xs text-[#64748B]">
+                Text-only updates · Add #hashtags to categorize
+              </p>
               <button
                 type="submit"
                 disabled={posting}
-                className="px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 transition-colors cursor-pointer"
+                className="px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 transition-colors cursor-pointer shrink-0"
               >
                 {posting ? 'Publishing...' : 'Post'}
               </button>

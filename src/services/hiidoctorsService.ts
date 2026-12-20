@@ -256,7 +256,6 @@ export async function fetchFeedPosts(): Promise<FeedPost[]> {
 
 export async function createFeedPost(input: {
   content: string;
-  imageUrl?: string;
   authorProfile: PublicProfile;
   asOrg?: Organization;
 }): Promise<FeedPost> {
@@ -291,9 +290,6 @@ export async function createFeedPost(input: {
   if (input.asOrg) {
     data.orgId = input.asOrg.orgId;
     data.orgName = input.asOrg.name;
-  }
-  if (input.imageUrl && isSafeMediaUrl(input.imageUrl)) {
-    data.imageUrl = input.imageUrl.trim();
   }
 
   try {

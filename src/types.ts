@@ -90,7 +90,6 @@ export interface FeedPost {
   orgId?: string;
   orgName?: string;
   content: string;
-  imageUrl?: string;
   hashtags?: string[];
   likesCount: number;
   commentsCount: number;

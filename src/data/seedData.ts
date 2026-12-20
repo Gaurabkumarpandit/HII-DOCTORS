@@ -9,7 +9,6 @@ import type {
 
 export const HERO_IMAGE = '/src/assets/images/hero_healthcare_team_1797706801969.jpg';
 export const COVER_MEDICAL_CENTER = '/src/assets/images/cover_medical_center_1797706801724.jpg';
-export const POST_CARDIOLOGY_CONF = '/src/assets/images/post_cardiology_conf_1797706801576.jpg';
 export const AVATAR_DR_PRIYA = '/src/assets/images/avatar_dr_asha_1797706803574.jpg';
 export const AVATAR_DR_ARIS = '/src/assets/images/avatar_dr_raj_1797706802412.jpg';
 export const AVATAR_RAVI = '/src/assets/images/avatar_ravi_singh_1797706802687.jpg';
@@ -232,7 +231,6 @@ export const SEED_POSTS: FeedPost[] = [
     authorAccountType: 'doctor',
     content:
       'Attended the International Cardiology Conference 2026 earlier this week. The sessions on non-invasive 3D echocardiographic strain imaging and structured early-detection clinics offered practical takeaways for tertiary heart teams. Grateful for the candid peer discussions with colleagues across centers. #Cardiology #Echocardiography #MedicalConference',
-    imageUrl: POST_CARDIOLOGY_CONF,
     hashtags: ['Cardiology', 'Echocardiography', 'MedicalConference'],
     likesCount: 48,
     commentsCount: 2,
