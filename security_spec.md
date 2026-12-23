@@ -1,12 +1,12 @@
 # HIIDOCTORS Security Specification (Phase 0)
 
 ## 1. Data Invariants
-1. **PII Isolation**: User email, phone number, and consent metadata reside exclusively in `/usersPrivate/{uid}` and are readable only by `uid == request.auth.uid` or `isAdmin()`. Public `/profiles/{uid}` never contains email or phone.
+1. **PII Isolation**: User email, phone number, and consent metadata reside exclusively in `/usersPrivate/{uid}` and are readable only by `uid == request.auth.uid` or `isAdmin()`. Public `/profiles/{uid}` never contains email or phone. `emailVerified` must match the Auth token on creation and cannot be modified by the user afterward.
 2. **Self-Declared Honesty**: No `isVerified` or trust badge fields exist in any schema. Unknown/shadow keys are rejected by `hasOnly()`.
 3. **Organization Governance**: Only a member listed in `/organizations/{orgId}/admins/{request.auth.uid}` (or platform admin) may update an organization, publish organization posts, or create/delete jobs under that organization.
 4. **Mutual Connection Integrity**: A connection doc `/connections/{connectionId}` always contains exactly 2 distinct UIDs in `participantUids`, cannot connect a user to themselves, and can only be accepted by `addresseeUid`.
-5. **Post & Counter Atomicity**: Liking or commenting requires valid authenticated ownership (`likerUid == request.auth.uid` / `authorUid == request.auth.uid`). Users may only update/delete their own posts (unless `isAdmin()`).
-6. **Admin Privilege Protection (RBAC)**: Platform admin and moderator access is enforced exclusively via `/admins/{request.auth.uid}` (`role` in `['super_admin', 'admin', 'moderator', 'support']`, `isActive != false`, and `request.auth.token.email_verified == true`). Hardcoded email-based admin checks are prohibited, and all client writes to `/admins/*` are unconditionally denied.
+5. **Post & Counter Atomicity**: Liking or commenting requires valid authenticated ownership (`likerUid == request.auth.uid` / `authorUid == request.auth.uid`). Users may only update/delete their own posts (unless `isAdmin()`). Notifications may only be marked read by their recipient.
+6. **Admin Privilege Protection (RBAC)**: Platform admin and moderator access is enforced exclusively via `/admins/{request.auth.uid}` requiring explicit `role` in `['super_admin', 'admin', 'moderator']` (with `support` granted no elevated permissions), explicit `isActive == true`, and `request.auth.token.email_verified == true`. Missing `role` or `isActive` fails closed. Hardcoded email-based admin checks are prohibited, and all client writes to `/admins/*` are unconditionally denied.
 7. **Temporal Integrity**: `createdAt` and `updatedAt` must match `request.time` on creation and updates. `createdAt` and identity keys (`uid`, `authorUid`, `ownerUid`, `reporterUid`) are immutable after creation.
 
 ## 2. Dirty Dozen Adversarial Payloads

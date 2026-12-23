@@ -45,17 +45,19 @@ service cloud.firestore {
     function hasActiveAdminRecord() {
       return isVerifiedUser() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        (!('isActive' in adminDocData()) || adminDocData().isActive == true);
+        ('isActive' in adminDocData()) &&
+        adminDocData().isActive == true &&
+        ('role' in adminDocData());
     }
 
     function isAdmin() {
       return hasActiveAdminRecord() &&
-        (!('role' in adminDocData()) || adminDocData().role in ['super_admin', 'admin']);
+        adminDocData().role in ['super_admin', 'admin'];
     }
 
     function isModeratorOrAdmin() {
       return hasActiveAdminRecord() &&
-        (!('role' in adminDocData()) || adminDocData().role in ['super_admin', 'admin', 'moderator']);
+        adminDocData().role in ['super_admin', 'admin', 'moderator'];
     }
 
     function isOrgAdmin(orgId) {
@@ -501,6 +503,7 @@ service cloud.firestore {
         incoming().uid == uid &&
         incoming().uid == request.auth.uid &&
         incoming().email == request.auth.token.email &&
+        incoming().emailVerified == request.auth.token.email_verified &&
         incoming().termsAccepted == true &&
         incoming().isDeactivated == false &&
         incoming().createdAt == request.time &&
@@ -515,9 +518,11 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(uid) &&
+            isAccountActive() &&
             incoming().email == existing().email &&
+            incoming().emailVerified == existing().emailVerified &&
             incoming().isDeactivated == existing().isDeactivated &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'emailVerified', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt'])
           )
         );
       allow delete: if isValidId(uid) && (
@@ -571,7 +576,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isValidId(orgId) && (isOrgAdmin(orgId) || isAdmin());
+      allow delete: if isValidId(orgId) && ((isOrgAdmin(orgId) && isAccountActive()) || isAdmin());
 
       match /admins/{memberUid} {
         allow get: if isValidId(orgId) && isValidId(memberUid) && isSignedIn() &&
@@ -613,6 +618,7 @@ service cloud.firestore {
           (
             isAdmin() ||
             (
+              isVerifiedUser() &&
               isAccountActive() &&
               get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid &&
               memberUid != request.auth.uid
@@ -692,7 +698,10 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(postId) &&
-        (isOwner(existing().authorUid) || (('orgId' in existing()) && isValidId(existing().orgId) && isOrgAdmin(existing().orgId)) || isModeratorOrAdmin());
+        (
+          ((isOwner(existing().authorUid) || (('orgId' in existing()) && isValidId(existing().orgId) && isOrgAdmin(existing().orgId))) && isAccountActive()) ||
+          isModeratorOrAdmin()
+        );
 
       match /likes/{likerUid} {
         allow get: if isValidId(postId) && isValidId(likerUid) && isSignedIn() && (isOwner(likerUid) || isAdmin());
@@ -726,7 +735,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/posts/$(postId));
         allow update: if false;
         allow delete: if isValidId(postId) && isValidId(commentId) &&
-          (isOwner(existing().authorUid) || isModeratorOrAdmin());
+          ((isOwner(existing().authorUid) && isAccountActive()) || isModeratorOrAdmin());
       }
     }
 
@@ -826,7 +835,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(jobId) && (isOrgAdmin(existing().orgId) || isAdmin());
+      allow delete: if isValidId(jobId) && ((isOrgAdmin(existing().orgId) && isAccountActive()) || isAdmin());
     }
 
     // ------------------------------------------------------------------
@@ -853,14 +862,9 @@ service cloud.firestore {
         incoming().recipientUid == existing().recipientUid &&
         incoming().actorUid == existing().actorUid &&
         incoming().createdAt == existing().createdAt &&
-        (
-          isAdmin() ||
-          (
-            isOwner(existing().recipientUid) &&
-            incoming().isRead == true &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
-          )
-        );
+        isOwner(existing().recipientUid) &&
+        incoming().isRead == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if isValidId(notifId) && isSignedIn() &&
         (isOwner(existing().recipientUid) || isAdmin());
     }

@@ -16,19 +16,20 @@ test('resolveAdminAccess grants full access to active super_admin', () => {
   });
 });
 
-test('resolveAdminAccess grants admin access to active admin and legacy untyped docs', () => {
+test('resolveAdminAccess grants admin access only to active explicit admin', () => {
   assert.deepEqual(resolveAdminAccess({ role: 'admin', isActive: true }), {
     isAdmin: true,
     isModerator: true,
     isSuperAdmin: false,
     role: 'admin',
   });
-  assert.deepEqual(resolveAdminAccess({}), {
-    isAdmin: true,
-    isModerator: true,
-    isSuperAdmin: false,
-    role: 'admin',
-  });
+});
+
+test('resolveAdminAccess denies records missing role or isActive', () => {
+  assert.deepEqual(resolveAdminAccess({}), DENIED_ADMIN_ACCESS);
+  assert.deepEqual(resolveAdminAccess({ role: 'admin' }), DENIED_ADMIN_ACCESS);
+  assert.deepEqual(resolveAdminAccess({ role: 'super_admin' }), DENIED_ADMIN_ACCESS);
+  assert.deepEqual(resolveAdminAccess({ isActive: true }), DENIED_ADMIN_ACCESS);
 });
 
 test('resolveAdminAccess scopes moderator and support roles cleanly', () => {
