@@ -7,10 +7,10 @@ import type {
   PublicProfile,
 } from '../types';
 
-export const COVER_MEDICAL_CENTER = '/src/assets/images/cover_medical_center_1797706801724.jpg';
-export const AVATAR_DR_PRIYA = '/src/assets/images/avatar_dr_asha_1797706803574.jpg';
-export const AVATAR_DR_ARIS = '/src/assets/images/avatar_dr_raj_1797706802412.jpg';
-export const AVATAR_RAVI = '/src/assets/images/avatar_ravi_singh_1797706802687.jpg';
+export const COVER_MEDICAL_CENTER = '/src/assets/images/cover_medical_center_1797706801724.webp';
+export const AVATAR_DR_PRIYA = '/src/assets/images/avatar_dr_asha_1797706803574.webp';
+export const AVATAR_DR_ARIS = '/src/assets/images/avatar_dr_raj_1797706802412.webp';
+export const AVATAR_RAVI = '/src/assets/images/avatar_ravi_singh_1797706802687.webp';
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   specialties: [

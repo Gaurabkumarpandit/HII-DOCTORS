@@ -94,6 +94,7 @@ export interface FeedPost {
   hashtags?: string[];
   likesCount: number;
   commentsCount: number;
+  lastCommentId?: string;
   isPublic: boolean;
   isActive: boolean;
   createdAt?: string | number | { toDate?: () => Date };

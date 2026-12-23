@@ -295,6 +295,30 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["role", "isActive"]
+    },
+    "AccountDeletionJob": {
+      "title": "Account Deletion Lifecycle Job",
+      "description": "Server-managed, auditable state for resumable account deletion. All client writes are denied.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "processing", "failed", "completed"] },
+        "phase": { "type": "string", "maxLength": 40 },
+        "completedPhases": { "type": "array" },
+        "counts": { "type": "object" },
+        "attemptCount": { "type": "number" },
+        "requestedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authTimeSeconds": { "type": "number" },
+        "lastErrorCode": { "type": "string", "maxLength": 64 },
+        "lastErrorMessage": { "type": "string", "maxLength": 300 },
+        "orgDecision": { "type": "string", "enum": ["none", "blocked_has_orgs"] },
+        "blockedOrgIds": { "type": "array" },
+        "skippedCounterPostIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "status", "phase", "attemptCount", "requestedByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -365,6 +389,10 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/DirectMessage" },
       "description": "Private messages scoped strictly to parent conversation participants."
+    },
+    "/accountDeletionJobs/{uid}": {
+      "schema": { "$ref": "#/entities/AccountDeletionJob" },
+      "description": "Server-managed account deletion lifecycle records. Read by owner or admin; all client writes denied."
     }
   }
 }

@@ -1,6 +1,7 @@
-import { ArrowLeft, MessageSquarePlus, Search, Send } from 'lucide-react';
+import { ArrowLeft, Lock, MessageSquarePlus, Search, Send } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Conversation, DirectMessage, PublicProfile } from '../types';
+import type { ConnectionRecord, Conversation, DirectMessage, PublicProfile } from '../types';
+import { getConnectionRelationship } from '../utils/connections';
 import {
   filterConversations,
   formatMessageTimestamp,
@@ -8,32 +9,45 @@ import {
   getOtherParticipantUid,
   MESSAGE_MAX_LENGTH,
 } from '../utils/messaging';
+import { formatUserErrorMessage } from '../firebase';
 import { Avatar } from './Avatar';
 
 interface MessagingViewProps {
   isSignedIn: boolean;
+  isSuspended?: boolean;
   currentUid: string | null;
   currentProfile: PublicProfile | null;
   allProfiles: PublicProfile[];
+  connections: ConnectionRecord[];
+  connectionsLoading: boolean;
   conversations: Conversation[];
   activeRecipientUid: string | null;
   messages: DirectMessage[];
   onSelectRecipient: (recipientUid: string | null) => void;
   onSendMessage: (recipientUid: string, content: string, conversationExists: boolean) => Promise<void>;
+  onConnect: (targetUid: string) => void;
+  onAcceptConnection: (conn: ConnectionRecord) => void;
+  onNavigateNetwork: () => void;
   onOpenProfile: (uid: string) => void;
   onSignIn: () => void;
 }
 
 export function MessagingView({
   isSignedIn,
+  isSuspended = false,
   currentUid,
   currentProfile,
   allProfiles,
+  connections,
+  connectionsLoading,
   conversations,
   activeRecipientUid,
   messages,
   onSelectRecipient,
   onSendMessage,
+  onConnect,
+  onAcceptConnection,
+  onNavigateNetwork,
   onOpenProfile,
   onSignIn,
 }: MessagingViewProps) {
@@ -46,10 +60,20 @@ export function MessagingView({
 
   const profileMap = useMemo(() => new Map(allProfiles.map((p) => [p.uid, p])), [allProfiles]);
 
-  const peerProfiles = useMemo(
-    () => allProfiles.filter((p) => p.isActive && p.uid !== currentUid),
-    [allProfiles, currentUid]
-  );
+  const connectedPeerProfiles = useMemo(() => {
+    if (!currentUid) return [];
+    const acceptedUids = new Set<string>();
+    for (const conn of connections) {
+      if (conn.status !== 'accepted') continue;
+      if (conn.requesterUid === currentUid) acceptedUids.add(conn.addresseeUid);
+      else if (conn.addresseeUid === currentUid) acceptedUids.add(conn.requesterUid);
+      else if (Array.isArray(conn.participantUids) && conn.participantUids.includes(currentUid)) {
+        const other = conn.participantUids.find((u) => u !== currentUid);
+        if (other) acceptedUids.add(other);
+      }
+    }
+    return allProfiles.filter((p) => p.isActive && acceptedUids.has(p.uid));
+  }, [allProfiles, connections, currentUid]);
 
   const filteredConversations = useMemo(
     () =>
@@ -61,13 +85,13 @@ export function MessagingView({
 
   const filteredPeersForPicker = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return peerProfiles;
-    return peerProfiles.filter((p) =>
+    if (!q) return connectedPeerProfiles;
+    return connectedPeerProfiles.filter((p) =>
       `${p.name} ${p.specialty ?? ''} ${p.headline ?? ''} ${p.location ?? ''}`
         .toLowerCase()
         .includes(q)
     );
-  }, [peerProfiles, searchQuery]);
+  }, [connectedPeerProfiles, searchQuery]);
 
   const activeConversation = useMemo(() => {
     if (!currentUid || !activeRecipientUid) return null;
@@ -75,7 +99,17 @@ export function MessagingView({
     return conversations.find((c) => c.conversationId === targetId) ?? null;
   }, [conversations, currentUid, activeRecipientUid]);
 
+  const activeRelationship = useMemo(
+    () => getConnectionRelationship(connections, currentUid, activeRecipientUid),
+    [connections, currentUid, activeRecipientUid]
+  );
+  const canSendToActivePeer = activeRelationship.state === 'connected';
+
   const activePeer = activeRecipientUid ? profileMap.get(activeRecipientUid) ?? null : null;
+
+  useEffect(() => {
+    setSendError(null);
+  }, [activeRecipientUid]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -83,14 +117,14 @@ export function MessagingView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeRecipientUid || !draft.trim() || sending) return;
+    if (!activeRecipientUid || !draft.trim() || sending || !canSendToActivePeer || isSuspended) return;
     setSendError(null);
     setSending(true);
     try {
       await onSendMessage(activeRecipientUid, draft, Boolean(activeConversation));
       setDraft('');
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Unable to send message.');
+      setSendError(formatUserErrorMessage(err, 'Unable to send message.'));
     } finally {
       setSending(false);
     }
@@ -156,8 +190,25 @@ export function MessagingView({
 
           <div className="flex-1 overflow-y-auto divide-y divide-[#EEF3F8]">
             {showNewPicker ? (
-              filteredPeersForPicker.length === 0 ? (
-                <p className="p-6 text-sm text-[#64748B] text-center">No matching members found.</p>
+              connectionsLoading ? (
+                <p className="p-6 text-sm text-[#64748B] text-center">Loading connections...</p>
+              ) : filteredPeersForPicker.length === 0 ? (
+                <div className="p-6 text-center space-y-3">
+                  <p className="text-sm text-[#64748B]">
+                    {connectedPeerProfiles.length === 0
+                      ? 'You can message members after they accept your connection request.'
+                      : 'No matching connected members found.'}
+                  </p>
+                  {connectedPeerProfiles.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={onNavigateNetwork}
+                      className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-medium hover:bg-[#084298] cursor-pointer"
+                    >
+                      Go to My Network
+                    </button>
+                  )}
+                </div>
               ) : (
                 filteredPeersForPicker.map((person) => (
                   <button
@@ -185,26 +236,40 @@ export function MessagingView({
             ) : filteredConversations.length === 0 ? (
               <div className="p-6 space-y-4">
                 <p className="text-sm text-[#64748B] text-center">
-                  No conversations yet. Pick someone below to start messaging.
+                  {connectedPeerProfiles.length === 0
+                    ? 'No conversations yet. Connect with peers first — messaging unlocks once a request is accepted.'
+                    : 'No conversations yet. Choose a connection below to start messaging.'}
                 </p>
-                <div className="space-y-1">
-                  {peerProfiles.slice(0, 5).map((person) => (
+                {connectedPeerProfiles.length === 0 ? (
+                  <div className="text-center">
                     <button
-                      key={person.uid}
                       type="button"
-                      onClick={() => onSelectRecipient(person.uid)}
-                      className="w-full p-2.5 rounded-lg flex items-center gap-3 text-left hover:bg-[#F4F7FB] cursor-pointer"
+                      onClick={onNavigateNetwork}
+                      className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-medium hover:bg-[#084298] cursor-pointer"
                     >
-                      <Avatar src={person.photoUrl} name={person.name} size="sm" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-[#0F172A] truncate">{person.name}</p>
-                        <p className="text-xs text-[#64748B] truncate">
-                          {person.specialty || person.location || 'Member'}
-                        </p>
-                      </div>
+                      Find Connections
                     </button>
-                  ))}
-                </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {connectedPeerProfiles.slice(0, 5).map((person) => (
+                      <button
+                        key={person.uid}
+                        type="button"
+                        onClick={() => onSelectRecipient(person.uid)}
+                        className="w-full p-2.5 rounded-lg flex items-center gap-3 text-left hover:bg-[#F4F7FB] cursor-pointer"
+                      >
+                        <Avatar src={person.photoUrl} name={person.name} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[#0F172A] truncate">{person.name}</p>
+                          <p className="text-xs text-[#64748B] truncate">
+                            {person.specialty || person.location || 'Connected'}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               filteredConversations.map((conv) => {
@@ -254,8 +319,8 @@ export function MessagingView({
                 Select a conversation
               </p>
               <p className="mt-1 text-sm text-[#64748B] max-w-sm">
-                Choose an existing thread on the left or start a new message with any doctor or
-                member on HIIDOCTORS.
+                Choose an existing thread on the left or start a new message with an accepted
+                connection on HIIDOCTORS.
               </p>
               <button
                 type="button"
@@ -347,51 +412,101 @@ export function MessagingView({
                 <div ref={endRef} />
               </div>
 
-              {/* Composer */}
-              <form
-                onSubmit={handleSubmit}
-                className="p-3 sm:p-4 border-t border-[#DCE4EE] bg-white shrink-0 space-y-2"
-              >
-                {sendError && (
-                  <p role="alert" className="text-xs text-[#B91C1C]">
-                    {sendError}
+              {/* Composer (requires accepted connection and active account; past history remains readable) */}
+              {isSuspended ? (
+                <div
+                  role="status"
+                  className="p-4 border-t border-[#DCE4EE] bg-[#FEF2F2] shrink-0 flex items-center gap-2.5 text-xs text-[#991B1B]"
+                >
+                  <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    Your account is currently suspended. Sending new messages is disabled while existing history remains visible.
                   </p>
-                )}
-                {!currentProfile?.onboardingCompleted && (
-                  <p className="text-xs text-[#64748B]">
-                    Tip: Complete your profile so recipients can see your role and specialty.
-                  </p>
-                )}
-                <div className="flex items-end gap-2">
-                  <label htmlFor="dm-composer" className="sr-only">
-                    Write a message
-                  </label>
-                  <textarea
-                    id="dm-composer"
-                    rows={1}
-                    maxLength={MESSAGE_MAX_LENGTH}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSubmit(e);
-                      }
-                    }}
-                    placeholder="Write a message... (Enter to send)"
-                    className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] resize-none max-h-28"
-                  />
-                  <button
-                    type="submit"
-                    aria-label="Send message"
-                    disabled={sending || !draft.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-50 cursor-pointer shrink-0"
-                  >
-                    <Send className="w-4 h-4" aria-hidden="true" />
-                    <span className="hidden sm:inline">{sending ? 'Sending...' : 'Send'}</span>
-                  </button>
                 </div>
-              </form>
+              ) : connectionsLoading ? (
+                <div className="p-4 border-t border-[#DCE4EE] bg-white text-center text-xs text-[#64748B]">
+                  Checking connection status...
+                </div>
+              ) : !canSendToActivePeer ? (
+                <div
+                  role="status"
+                  className="p-4 border-t border-[#DCE4EE] bg-[#F8FAFC] shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-2.5 text-xs text-[#475569]">
+                    <Lock className="w-4 h-4 text-[#64748B] shrink-0 mt-0.5" aria-hidden="true" />
+                    <p>
+                      {activeRelationship.state === 'pending_sent'
+                        ? 'Messaging is unavailable while your connection request is pending. You can send messages once they accept.'
+                        : activeRelationship.state === 'pending_received'
+                        ? 'Accept this member’s connection request to start messaging.'
+                        : 'You can only message accepted connections. Previous conversation history remains visible above.'}
+                    </p>
+                  </div>
+                  {activeRelationship.state === 'pending_received' && activeRelationship.connection && (
+                    <button
+                      type="button"
+                      onClick={() => onAcceptConnection(activeRelationship.connection!)}
+                      className="px-3.5 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-medium hover:bg-[#084298] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Accept Request
+                    </button>
+                  )}
+                  {activeRelationship.state === 'none' && activeRecipientUid && (
+                    <button
+                      type="button"
+                      onClick={() => onConnect(activeRecipientUid)}
+                      className="px-3.5 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-xs font-medium hover:bg-[#EBF3FE] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Connect
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSubmit}
+                  className="p-3 sm:p-4 border-t border-[#DCE4EE] bg-white shrink-0 space-y-2"
+                >
+                  {sendError && (
+                    <p role="alert" className="text-xs text-[#B91C1C]">
+                      {sendError}
+                    </p>
+                  )}
+                  {!currentProfile?.onboardingCompleted && (
+                    <p className="text-xs text-[#64748B]">
+                      Tip: Complete your profile so recipients can see your role and specialty.
+                    </p>
+                  )}
+                  <div className="flex items-end gap-2">
+                    <label htmlFor="dm-composer" className="sr-only">
+                      Write a message
+                    </label>
+                    <textarea
+                      id="dm-composer"
+                      rows={1}
+                      maxLength={MESSAGE_MAX_LENGTH}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSubmit(e);
+                        }
+                      }}
+                      placeholder="Write a message... (Enter to send)"
+                      className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] resize-none max-h-28"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="Send message"
+                      disabled={sending || !draft.trim()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      <Send className="w-4 h-4" aria-hidden="true" />
+                      <span className="hidden sm:inline">{sending ? 'Sending...' : 'Send'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </>
           )}
         </section>

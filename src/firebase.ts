@@ -1,11 +1,18 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
+import { initAppCheck } from './utils/appCheck';
 
 const app = initializeApp(firebaseConfig);
+initAppCheck(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const functions = getFunctions(
+  app,
+  import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION?.trim() || 'us-central1'
+);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -54,7 +61,62 @@ export function handleFirestoreError(
   throw new Error(serialized);
 }
 
+/**
+ * Converts serialized Firestore errors and runtime errors into clean,
+ * non-technical messages safe to display in the UI.
+ */
+export function formatUserErrorMessage(
+  error: unknown,
+  fallback = 'Something went wrong. Please try again.'
+): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (!raw) return fallback;
+
+  let detail = raw;
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<FirestoreErrorInfo>;
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        detail = parsed.error;
+      } else {
+        return fallback;
+      }
+    } catch {
+      return fallback;
+    }
+  }
+
+  const lower = detail.toLowerCase();
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'You do not have permission to perform this action right now.';
+  }
+  if (lower.includes('unauthenticated')) {
+    return 'Please sign in to continue.';
+  }
+  if (lower.includes('the client is offline') || lower.includes('network')) {
+    return 'Network error. Please check your connection and try again.';
+  }
+  if (lower.includes('not-found') || lower.includes('no document to update')) {
+    return 'This record could not be found. Please refresh and try again.';
+  }
+  if (lower.includes('resource-exhausted')) {
+    return 'Service is temporarily busy. Please wait a moment and try again.';
+  }
+  if (lower.includes('failed-precondition') || lower.includes('requires an index')) {
+    return 'This view is temporarily unavailable while data indexes update.';
+  }
+  if (lower.includes('aborted') || lower.includes('contention')) {
+    return 'Please try that action again.';
+  }
+
+  if (detail.length <= 140 && !detail.includes('FirebaseError') && !detail.includes('authInfo')) {
+    return detail;
+  }
+  return fallback;
+}
+
 export async function testConnection(): Promise<void> {
+  if (!import.meta.env.DEV) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

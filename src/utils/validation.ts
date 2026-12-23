@@ -51,7 +51,20 @@ export function isSafeExternalUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return true;
   if (trimmed.length > 300) return false;
-  return trimmed.startsWith('https://') || trimmed.startsWith('http://');
+  return trimmed.startsWith('https://');
+}
+
+export function isEmailAddress(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 300) return false;
+  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(trimmed);
+}
+
+export function isSafeApplicationLink(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 300) return false;
+  return trimmed.startsWith('https://') || isEmailAddress(trimmed);
 }
 
 export function clampString(value: string, maxLen: number): string {
@@ -180,7 +193,39 @@ export function validateGeneralUserOnboarding(input: {
     errors.location = 'Enter your city or state.';
   }
   if (input.linkedinUrl.trim() && !isSafeExternalUrl(input.linkedinUrl)) {
-    errors.linkedinUrl = 'Enter a valid URL starting with https:// or http://';
+    errors.linkedinUrl = 'Enter a valid URL starting with https://';
+  }
+  return errors;
+}
+
+export function validateDoctorOptionalFields(input: {
+  photoUrl?: string;
+  coverUrl?: string;
+  contactWebsite?: string;
+  surgeriesCount?: string;
+  proceduresCount?: string;
+}): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (input.photoUrl?.trim() && !isSafeMediaUrl(input.photoUrl)) {
+    errors.photoUrl = 'Profile photo URL must start with https://';
+  }
+  if (input.coverUrl?.trim() && !isSafeMediaUrl(input.coverUrl)) {
+    errors.coverUrl = 'Cover image URL must start with https://';
+  }
+  if (input.contactWebsite?.trim() && !isSafeExternalUrl(input.contactWebsite)) {
+    errors.contactWebsite = 'Website URL must start with https://';
+  }
+  if (input.surgeriesCount?.trim()) {
+    const n = Number(input.surgeriesCount);
+    if (!Number.isFinite(n) || n < 0 || n > 500000) {
+      errors.surgeriesCount = 'Enter a valid count between 0 and 500,000.';
+    }
+  }
+  if (input.proceduresCount?.trim()) {
+    const n = Number(input.proceduresCount);
+    if (!Number.isFinite(n) || n < 0 || n > 500000) {
+      errors.proceduresCount = 'Enter a valid count between 0 and 500,000.';
+    }
   }
   return errors;
 }
@@ -200,7 +245,7 @@ export function validateOrgInput(input: {
   }
   if (!input.location.trim()) errors.location = 'Enter at least one location.';
   if (input.website.trim() && !isSafeExternalUrl(input.website)) {
-    errors.website = 'Website must start with https:// or http://';
+    errors.website = 'Website must start with https://';
   }
   return errors;
 }
@@ -219,8 +264,8 @@ export function validateJobInput(input: {
   if (input.location.trim().length < 2) errors.location = 'Location is required.';
   if (!input.experienceRequired.trim()) errors.experienceRequired = 'Experience requirement is required.';
   if (input.description.trim().length < 10) errors.description = 'Provide a brief role description.';
-  if (input.applicationLink.trim() && !isSafeExternalUrl(input.applicationLink) && !input.applicationLink.includes('@')) {
-    errors.applicationLink = 'Enter a valid https:// link or contact email.';
+  if (input.applicationLink.trim() && !isSafeApplicationLink(input.applicationLink)) {
+    errors.applicationLink = 'Enter a valid https:// link or email address.';
   }
   return errors;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ReportTargetType } from '../types';
+import { formatUserErrorMessage } from '../firebase';
 
 interface ReportModalProps {
   targetType: ReportTargetType;
@@ -40,7 +41,7 @@ export function ReportModal({
       await onSubmit(reason.trim());
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit report.');
+      setError(formatUserErrorMessage(err, 'Unable to submit report.'));
     } finally {
       setSubmitting(false);
     }

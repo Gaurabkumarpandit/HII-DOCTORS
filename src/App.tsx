@@ -4,7 +4,13 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { WifiOff } from 'lucide-react';
 import {
   CookieConsentBanner,
@@ -26,7 +32,7 @@ import {
   SEED_POSTS,
   SEED_PROFILES,
 } from './data/seedData';
-import { auth, googleProvider, testConnection } from './firebase';
+import { auth, formatUserErrorMessage, googleProvider, testConnection } from './firebase';
 
 const AdminDashboardView = lazy(() =>
   import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
@@ -75,35 +81,43 @@ import {
   createOrganization,
   deleteJob,
   deleteOrganization,
-  deleteOwnAccountData,
   deletePost,
+  deletePostComment,
   fetchAdminAccess,
-  fetchAdminReports,
-  fetchFeedPosts,
-  fetchJobs,
-  fetchNotifications,
-  fetchOrganizations,
+  fetchAdminReportsPage,
+  fetchFeedPostsPage,
+  fetchJobsPage,
+  fetchNotificationsPage,
+  fetchOrganizationsPage,
   fetchPlatformSettings,
   fetchPostComments,
-  fetchPublicProfiles,
+  fetchPublicProfilesPage,
   fetchUserConnections,
   fetchUserFollows,
+  fetchUserLikedPostIds,
   fetchUserProfile,
+  isCurrentUserOrgAdmin,
   markNotificationRead,
   removeConnection,
+  requestServerAccountDeletion,
   resolveReport,
   savePlatformSettings,
   sendConnectionRequest,
   sendDirectMessage,
   submitReport,
+  subscribeAccountDeletionJob,
   subscribeConversationMessages,
   subscribeUserConversations,
   toggleFollow,
+  toggleOrganizationActiveStatus,
   togglePostLike,
   toggleUserActiveStatus,
   upsertUserProfile,
+  type PageCursor,
+  type ServerAccountDeletionJob,
 } from './services/hiidoctorsService';
 import { DENIED_ADMIN_ACCESS } from './utils/adminAuth';
+import { findConnectionBetween, getConnectionRelationship, isAcceptedConnection } from './utils/connections';
 import type {
   AccountType,
   AdminAccess,
@@ -124,10 +138,15 @@ import type {
 } from './types';
 import { getConversationId } from './utils/messaging';
 import {
+  areRoutesEqual,
+  buildRouteSearch,
+  parseRouteFromSearch,
+  type RouteState,
+} from './utils/navigation';
+import {
   buildGdprExportPayload,
   computeTrendingHashtags,
   filterFeedPosts,
-  getConnectionId,
   rankSuggestedProfiles,
 } from './utils/validation';
 import { applyDocumentSeo, resetDefaultSeo } from './utils/seoBlogs';
@@ -150,27 +169,16 @@ function getTimestampValue(value: string | number | { toDate?: () => Date } | un
 }
 
 function HiiDoctorsApp() {
-  const initialRoute = useMemo(() => {
+  const initialRoute = useMemo<RouteState>(() => {
     if (typeof window === 'undefined') {
-      return { view: 'feed' as AppView, blogSlug: null as string | null };
+      return { view: 'feed' };
     }
-    const params = new URLSearchParams(window.location.search);
-    const blogSlug = params.get('blog');
-    if (blogSlug) return { view: 'blogs' as AppView, blogSlug };
-    const viewParam = params.get('view');
-    if (viewParam === 'blogs') return { view: 'blogs' as AppView, blogSlug: null };
-    if (viewParam === 'messages') return { view: 'messages' as AppView, blogSlug: null };
-    if (viewParam === 'network') return { view: 'network' as AppView, blogSlug: null };
-    if (viewParam === 'jobs') return { view: 'jobs' as AppView, blogSlug: null };
-    if (viewParam === 'privacy') return { view: 'privacy' as AppView, blogSlug: null };
-    if (viewParam === 'terms') return { view: 'terms' as AppView, blogSlug: null };
-    if (viewParam === 'cookies') return { view: 'cookies' as AppView, blogSlug: null };
-    return { view: 'feed' as AppView, blogSlug: null };
+    return parseRouteFromSearch(window.location.search);
   }, []);
 
   const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
-  const [selectedBlogSlug, setSelectedBlogSlug] = useState<string | null>(initialRoute.blogSlug);
-  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [selectedBlogSlug, setSelectedBlogSlug] = useState<string | null>(initialRoute.blogSlug ?? null);
+  const [globalSearchQuery, setGlobalSearchQuery] = useState(initialRoute.searchQuery ?? '');
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(
     () => (typeof navigator === 'undefined' ? true : navigator.onLine)
@@ -186,6 +194,10 @@ function HiiDoctorsApp() {
   const [pendingRole, setPendingRole] = useState<AccountType>('doctor');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [deletionJob, setDeletionJob] = useState<ServerAccountDeletionJob | null>(null);
+  const [deletionError, setDeletionError] = useState<string | null>(null);
+  const [deletionBusy, setDeletionBusy] = useState(false);
+  const deletionInFlightRef = useRef(false);
 
   const [publicProfiles, setPublicProfiles] = useState<PublicProfile[]>(SEED_PROFILES);
   const [organizations, setOrganizations] = useState<Organization[]>(SEED_ORGANIZATIONS);
@@ -195,17 +207,47 @@ function HiiDoctorsApp() {
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
   const [feedLoading, setFeedLoading] = useState(false);
 
+  const [postsCursor, setPostsCursor] = useState<PageCursor>(null);
+  const [postsHasMore, setPostsHasMore] = useState(false);
+  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
+
+  const [profilesCursor, setProfilesCursor] = useState<PageCursor>(null);
+  const [profilesHasMore, setProfilesHasMore] = useState(false);
+  const [profilesLoadingMore, setProfilesLoadingMore] = useState(false);
+
+  const [orgsCursor, setOrgsCursor] = useState<PageCursor>(null);
+  const [orgsHasMore, setOrgsHasMore] = useState(false);
+  const [orgsLoadingMore, setOrgsLoadingMore] = useState(false);
+
+  const [jobsCursor, setJobsCursor] = useState<PageCursor>(null);
+  const [jobsHasMore, setJobsHasMore] = useState(false);
+  const [jobsLoadingMore, setJobsLoadingMore] = useState(false);
+
+  const [notifsCursor, setNotifsCursor] = useState<PageCursor>(null);
+  const [notifsHasMore, setNotifsHasMore] = useState(false);
+  const [notifsLoadingMore, setNotifsLoadingMore] = useState(false);
+
+  const [reportsCursor, setReportsCursor] = useState<PageCursor>(null);
+  const [reportsHasMore, setReportsHasMore] = useState(false);
+  const [reportsLoadingMore, setReportsLoadingMore] = useState(false);
+
   const [connections, setConnections] = useState<ConnectionRecord[]>([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [follows, setFollows] = useState<Set<string>>(new Set());
   const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeRecipientUid, setActiveRecipientUid] = useState<string | null>(null);
+  const [activeRecipientUid, setActiveRecipientUid] = useState<string | null>(
+    initialRoute.recipientUid ?? null
+  );
   const [activeMessages, setActiveMessages] = useState<DirectMessage[]>([]);
+  const [isActiveOrgAdmin, setIsActiveOrgAdmin] = useState(false);
 
-  const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(null);
-  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
+  const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(
+    initialRoute.profileUid ?? null
+  );
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(initialRoute.orgId ?? null);
   const [hashtagFilter, setHashtagFilter] = useState('');
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
@@ -214,6 +256,9 @@ function HiiDoctorsApp() {
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const inFlightLikeIdsRef = useRef<Set<string>>(new Set());
+  const checkedLikeKeysRef = useRef<Set<string>>(new Set());
+  const publicDataLoadedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -227,30 +272,109 @@ function HiiDoctorsApp() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   };
 
-  const isAdmin = adminAccess.isAdmin || adminAccess.isModerator;
+  const applyRouteState = (route: RouteState) => {
+    setActiveView(route.view);
+    setSelectedBlogSlug(route.view === 'blogs' ? route.blogSlug ?? null : null);
+    if (route.view === 'profile') {
+      setSelectedProfileUid(route.profileUid ?? null);
+    }
+    if (route.view === 'org-detail') {
+      setSelectedOrgId(route.orgId ?? null);
+    }
+    if (route.view === 'messages') {
+      setActiveRecipientUid(route.recipientUid ?? null);
+    }
+    if (route.view === 'search') {
+      setGlobalSearchQuery(route.searchQuery ?? '');
+    }
+  };
 
-  // Initial Firestore connectivity probe & public catalog load
+  const navigateTo = (
+    next: RouteState,
+    options?: { replace?: boolean; scrollTop?: boolean }
+  ) => {
+    const scrollTop = options?.scrollTop ?? true;
+    if (typeof window !== 'undefined') {
+      const current = parseRouteFromSearch(window.location.search);
+      const nextSearch = buildRouteSearch(next);
+      const targetUrl = `${window.location.pathname}${nextSearch}`;
+      if (options?.replace) {
+        window.history.replaceState(next, '', targetUrl);
+      } else if (!areRoutesEqual(current, next)) {
+        window.history.pushState(next, '', targetUrl);
+      }
+    }
+    applyRouteState(next);
+    if (scrollTop && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  // Seed initial history state and synchronize browser/mobile back-forward navigation
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const normalizedSearch = buildRouteSearch(initialRoute);
+    window.history.replaceState(
+      initialRoute,
+      '',
+      `${window.location.pathname}${normalizedSearch}`
+    );
+
+    const handlePopState = () => {
+      const route = parseRouteFromSearch(window.location.search);
+      applyRouteState(route);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const isAdmin = adminAccess.isAdmin || adminAccess.isModerator;
+  const isSuspended = Boolean(currentUser && currentProfile?.isActive === false);
+  const isStaticContentView =
+    activeView === 'blogs' ||
+    activeView === 'privacy' ||
+    activeView === 'terms' ||
+    activeView === 'cookies';
+
+  // Lazy-load public Firestore catalogs only when entering interactive views (skip on static blogs/legal pages)
+  useEffect(() => {
+    if (isStaticContentView || publicDataLoadedRef.current) return;
+    publicDataLoadedRef.current = true;
     testConnection();
     let mounted = true;
     const loadPublic = async () => {
       setFeedLoading(true);
       try {
-        const [liveProfiles, liveOrgs, livePosts, liveJobs, liveSettings] = await Promise.all([
-          fetchPublicProfiles().catch(() => [] as PublicProfile[]),
-          fetchOrganizations().catch(() => [] as Organization[]),
-          fetchFeedPosts().catch(() => [] as FeedPost[]),
-          fetchJobs().catch(() => [] as JobListing[]),
+        const [profilesRes, orgsRes, postsRes, jobsRes, liveSettings] = await Promise.all([
+          fetchPublicProfilesPage(24).catch(() => ({ items: [] as PublicProfile[], cursor: null, hasMore: false })),
+          fetchOrganizationsPage(24).catch(() => ({ items: [] as Organization[], cursor: null, hasMore: false })),
+          fetchFeedPostsPage(18).catch(() => ({ items: [] as FeedPost[], cursor: null, hasMore: false })),
+          fetchJobsPage(24).catch(() => ({ items: [] as JobListing[], cursor: null, hasMore: false })),
           fetchPlatformSettings().catch(() => null),
         ]);
         if (!mounted) return;
-        setPublicProfiles(mergeByKey(SEED_PROFILES, liveProfiles, (p) => p.uid));
-        setOrganizations(mergeByKey(SEED_ORGANIZATIONS, liveOrgs, (o) => o.orgId));
-        const mergedPosts = mergeByKey(SEED_POSTS, livePosts, (p) => p.postId).sort(
+        setPublicProfiles(mergeByKey(SEED_PROFILES, profilesRes.items, (p) => p.uid));
+        setProfilesCursor(profilesRes.cursor);
+        setProfilesHasMore(profilesRes.hasMore);
+
+        setOrganizations(mergeByKey(SEED_ORGANIZATIONS, orgsRes.items, (o) => o.orgId));
+        setOrgsCursor(orgsRes.cursor);
+        setOrgsHasMore(orgsRes.hasMore);
+
+        const mergedPosts = mergeByKey(SEED_POSTS, postsRes.items, (p) => p.postId).sort(
           (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
         );
         setPosts(mergedPosts);
-        setJobs(mergeByKey(SEED_JOBS, liveJobs, (j) => j.jobId));
+        setPostsCursor(postsRes.cursor);
+        setPostsHasMore(postsRes.hasMore);
+
+        setJobs(mergeByKey(SEED_JOBS, jobsRes.items, (j) => j.jobId));
+        setJobsCursor(jobsRes.cursor);
+        setJobsHasMore(jobsRes.hasMore);
+
         if (liveSettings) setSettings(liveSettings);
       } finally {
         if (mounted) setFeedLoading(false);
@@ -260,7 +384,26 @@ function HiiDoctorsApp() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isStaticContentView]);
+
+  // Check co-admin membership for the currently selected organization
+  useEffect(() => {
+    let active = true;
+    if (!currentUser?.uid || !selectedOrgId || selectedOrgId.startsWith('seed_')) {
+      setIsActiveOrgAdmin(false);
+      return;
+    }
+    isCurrentUserOrgAdmin(selectedOrgId, currentUser.uid)
+      .then((ok) => {
+        if (active) setIsActiveOrgAdmin(ok);
+      })
+      .catch(() => {
+        if (active) setIsActiveOrgAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.uid, selectedOrgId]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -271,45 +414,66 @@ function HiiDoctorsApp() {
         setCurrentProfile(null);
         setAdminAccess(DENIED_ADMIN_ACCESS);
         setConnections([]);
+        setConnectionsLoading(false);
         setFollows(new Set());
+        setLikedPostIds(new Set());
+        checkedLikeKeysRef.current.clear();
         setNotifications([]);
+        setNotifsCursor(null);
+        setNotifsHasMore(false);
         setReports([]);
+        setReportsCursor(null);
+        setReportsHasMore(false);
         setConversations([]);
         setActiveMessages([]);
         setActiveRecipientUid(null);
+        setIsActiveOrgAdmin(false);
         return;
       }
 
+      setConnectionsLoading(true);
       try {
-        const [myProf, myConns, myFollows, myNotifs, myAdmin] = await Promise.all([
+        const [myProf, myConns, myFollows, myNotifsRes, myAdmin] = await Promise.all([
           fetchUserProfile(user.uid).catch(() => null),
           fetchUserConnections(user.uid).catch(() => [] as ConnectionRecord[]),
           fetchUserFollows(user.uid).catch(() => [] as string[]),
-          fetchNotifications(user.uid).catch(() => [] as AppNotification[]),
+          fetchNotificationsPage(user.uid, 25).catch(() => ({ items: [] as AppNotification[], cursor: null, hasMore: false })),
           fetchAdminAccess(user.uid).catch(() => DENIED_ADMIN_ACCESS),
         ]);
         setCurrentProfile(myProf);
         setAdminAccess(myAdmin);
         setConnections(myConns);
+        setConnectionsLoading(false);
         setFollows(new Set(myFollows));
         setNotifications(
-          [...myNotifs].sort((a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt))
+          [...myNotifsRes.items].sort((a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt))
         );
+        setNotifsCursor(myNotifsRes.cursor);
+        setNotifsHasMore(myNotifsRes.hasMore);
         if (myProf) {
           setPublicProfiles((prev) => mergeByKey(prev, [myProf], (p) => p.uid));
           if (!myProf.onboardingCompleted) {
-            setActiveView('onboarding');
+            navigateTo({ view: 'onboarding' }, { replace: true });
           }
         } else {
-          setActiveView('onboarding');
+          navigateTo({ view: 'onboarding' }, { replace: true });
         }
         if (myAdmin.isAdmin || myAdmin.isModerator) {
-          const liveReports = await fetchAdminReports().catch(() => [] as ModerationReport[]);
-          setReports(liveReports);
+          const reportsRes = await fetchAdminReportsPage(30).catch(() => ({
+            items: [] as ModerationReport[],
+            cursor: null,
+            hasMore: false,
+          }));
+          setReports(reportsRes.items);
+          setReportsCursor(reportsRes.cursor);
+          setReportsHasMore(reportsRes.hasMore);
         } else {
           setReports([]);
+          setReportsCursor(null);
+          setReportsHasMore(false);
         }
       } catch (err) {
+        setConnectionsLoading(false);
         if (import.meta.env.DEV) {
           console.warn('Error loading authenticated user data:', err);
         }
@@ -318,6 +482,42 @@ function HiiDoctorsApp() {
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Hydrate true liked-post state from Firestore so refresh/other devices stay in sync
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+
+    const livePostIds = posts
+      .filter((p) => !p.isSeed && p.postId)
+      .map((p) => p.postId)
+      .filter((postId) => !checkedLikeKeysRef.current.has(`${uid}:${postId}`));
+
+    if (livePostIds.length === 0) return;
+    for (const id of livePostIds) {
+      checkedLikeKeysRef.current.add(`${uid}:${id}`);
+    }
+
+    let cancelled = false;
+    fetchUserLikedPostIds(uid, livePostIds)
+      .then((likedIds) => {
+        if (cancelled || likedIds.size === 0) return;
+        setLikedPostIds((prev) => {
+          const next = new Set(prev);
+          for (const id of likedIds) next.add(id);
+          return next;
+        });
+      })
+      .catch(() => {
+        for (const id of livePostIds) {
+          checkedLikeKeysRef.current.delete(`${uid}:${id}`);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.uid, posts]);
 
   // Network connectivity listener for graceful offline UX
   useEffect(() => {
@@ -344,23 +544,43 @@ function HiiDoctorsApp() {
     return unsub;
   }, [currentUser?.uid]);
 
-  // Real-time message thread subscription for active recipient
+  const activeConversationId = useMemo(() => {
+    if (!currentUser?.uid || !activeRecipientUid) return null;
+    return getConversationId(currentUser.uid, activeRecipientUid);
+  }, [currentUser?.uid, activeRecipientUid]);
+
+  const hasActiveConversation = useMemo(() => {
+    if (!activeConversationId) return false;
+    return conversations.some((c) => c.conversationId === activeConversationId);
+  }, [activeConversationId, conversations]);
+
+  // Real-time message thread subscription for active recipient (stable dependency avoids resubscribing on every inbox update)
   useEffect(() => {
-    if (!currentUser?.uid || !activeRecipientUid) {
+    if (!currentUser?.uid || !activeConversationId || !hasActiveConversation) {
       setActiveMessages([]);
       return;
     }
-    const conversationId = getConversationId(currentUser.uid, activeRecipientUid);
-    const hasConversation = conversations.some((c) => c.conversationId === conversationId);
-    if (!hasConversation) {
-      setActiveMessages([]);
-      return;
-    }
-    const unsub = subscribeConversationMessages(conversationId, (msgs) => {
+    const unsub = subscribeConversationMessages(activeConversationId, (msgs) => {
       setActiveMessages(msgs);
     });
     return unsub;
-  }, [currentUser?.uid, activeRecipientUid, conversations]);
+  }, [currentUser?.uid, activeConversationId, hasActiveConversation]);
+
+  // Mark unread message notifications from the active peer as read when opening a chat thread
+  useEffect(() => {
+    if (activeView !== 'messages' || !activeRecipientUid || !currentUser?.uid) return;
+    const unreadFromPeer = notifications.filter(
+      (n) => !n.isRead && n.type === 'message' && n.actorUid === activeRecipientUid
+    );
+    if (unreadFromPeer.length === 0) return;
+    const ids = new Set(unreadFromPeer.map((n) => n.notifId));
+    setNotifications((prev) =>
+      prev.map((n) => (ids.has(n.notifId) ? { ...n, isRead: true } : n))
+    );
+    for (const n of unreadFromPeer) {
+      markNotificationRead(n.notifId).catch(() => {});
+    }
+  }, [activeView, activeRecipientUid, currentUser?.uid, notifications]);
 
   // Synchronize document SEO metadata for non-blog views (BlogsView manages its own blog/article SEO)
   useEffect(() => {
@@ -418,7 +638,7 @@ function HiiDoctorsApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    setActiveView('feed');
+    navigateTo({ view: 'feed' }, { replace: true });
     showToast('Signed out.');
   };
 
@@ -444,7 +664,7 @@ function HiiDoctorsApp() {
     };
     setCurrentProfile(updated);
     setPublicProfiles((prev) => mergeByKey(prev, [updated], (p) => p.uid));
-    setActiveView('feed');
+    navigateTo({ view: 'feed' }, { replace: true });
     showToast(isNew ? 'Profile created successfully.' : 'Profile updated.');
   };
 
@@ -454,27 +674,26 @@ function HiiDoctorsApp() {
         openRoleSignIn();
         return;
       }
-      setSelectedProfileUid(currentUser.uid);
+      navigateTo({ view: 'profile', profileUid: currentUser.uid });
+      return;
     }
     if (view === 'admin' && !isAdmin) {
       showToast('Admin access required.');
       return;
     }
-    if (view !== 'blogs') {
-      setSelectedBlogSlug(null);
+    if (view === 'search') {
+      navigateTo({ view: 'search', searchQuery: globalSearchQuery });
+      return;
     }
-    if (typeof window !== 'undefined') {
-      if (view === 'blogs' || view === 'privacy' || view === 'terms' || view === 'cookies') {
-        window.history.replaceState({}, '', `${window.location.pathname}?view=${view}`);
-      } else if (
-        window.location.search.includes('blog=') ||
-        window.location.search.includes('view=')
-      ) {
-        window.history.replaceState({}, '', window.location.pathname);
-      }
+    if (view === 'messages') {
+      navigateTo({ view: 'messages', recipientUid: activeRecipientUid });
+      return;
     }
-    setActiveView(view);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (view === 'blogs') {
+      navigateTo({ view: 'blogs', blogSlug: null });
+      return;
+    }
+    navigateTo({ view });
   };
 
   const handleCookieConsentChoice = (choice: CookieConsentChoice) => {
@@ -493,11 +712,25 @@ function HiiDoctorsApp() {
       return;
     }
     if (targetUid === currentUser.uid) {
-      handleNavigate('messages');
+      navigateTo({ view: 'messages', recipientUid: null });
       return;
     }
-    setActiveRecipientUid(targetUid);
-    handleNavigate('messages');
+    const conversationId = getConversationId(currentUser.uid, targetUid);
+    const hasExistingThread = conversations.some((c) => c.conversationId === conversationId);
+    const rel = getConnectionRelationship(connections, currentUser.uid, targetUid);
+    if (!connectionsLoading && rel.state !== 'connected' && !hasExistingThread) {
+      showToast(
+        rel.state === 'pending_sent' || rel.state === 'pending_received'
+          ? 'Messaging unlocks after the connection request is accepted.'
+          : 'You can only message accepted connections. Send a connection request first.'
+      );
+      return;
+    }
+    navigateTo({ view: 'messages', recipientUid: targetUid });
+  };
+
+  const handleSelectRecipient = (recipientUid: string | null) => {
+    navigateTo({ view: 'messages', recipientUid }, { scrollTop: false });
   };
 
   const handleSendMessage = async (
@@ -508,6 +741,9 @@ function HiiDoctorsApp() {
     if (!currentUser || !currentProfile) {
       openRoleSignIn();
       return;
+    }
+    if (!isAcceptedConnection(connections, currentUser.uid, recipientUid)) {
+      throw new Error('You can only message accepted connections.');
     }
     const { conversation, message } = await sendDirectMessage({
       recipientUid,
@@ -520,33 +756,25 @@ function HiiDoctorsApp() {
   };
 
   const handleSelectBlogSlug = (slug: string | null) => {
-    setSelectedBlogSlug(slug);
-    setActiveView('blogs');
-    if (typeof window !== 'undefined') {
-      const nextUrl = slug
-        ? `${window.location.pathname}?blog=${encodeURIComponent(slug)}`
-        : `${window.location.pathname}?view=blogs`;
-      window.history.replaceState({}, '', nextUrl);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo({ view: 'blogs', blogSlug: slug });
   };
 
   const handleOpenProfile = (uid: string) => {
-    setSelectedProfileUid(uid);
-    setActiveView('profile');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo({ view: 'profile', profileUid: uid });
   };
 
   const handleOpenOrg = (orgId: string) => {
-    setSelectedOrgId(orgId);
-    setActiveView('org-detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo({ view: 'org-detail', orgId });
   };
 
   const handleCreatePost = async (content: string) => {
     if (!currentUser || !currentProfile) {
       showToast('Complete your profile before posting.');
-      setActiveView('onboarding');
+      navigateTo({ view: 'onboarding' });
+      return;
+    }
+    if (isSuspended) {
+      showToast('Suspended accounts cannot publish posts.');
       return;
     }
     const created = await createFeedPost({ content, authorProfile: currentProfile });
@@ -556,9 +784,115 @@ function HiiDoctorsApp() {
 
   const handleCreateOrgPost = async (org: Organization, content: string) => {
     if (!currentUser || !currentProfile) return;
+    if (isSuspended) {
+      showToast('Suspended accounts cannot publish posts.');
+      return;
+    }
+    if (!org.isActive) {
+      showToast('This organization is currently suspended.');
+      return;
+    }
     const created = await createFeedPost({ content, authorProfile: currentProfile, asOrg: org });
     setPosts((prev) => [created, ...prev]);
     showToast(`Published update as ${org.name}.`);
+  };
+
+  const handleLoadMorePosts = async () => {
+    if (!postsHasMore || postsLoadingMore || !postsCursor) return;
+    setPostsLoadingMore(true);
+    try {
+      const res = await fetchFeedPostsPage(18, postsCursor);
+      setPosts((prev) =>
+        mergeByKey(prev, res.items, (p) => p.postId).sort(
+          (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
+        )
+      );
+      setPostsCursor(res.cursor);
+      setPostsHasMore(res.hasMore);
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to load more posts.'));
+    } finally {
+      setPostsLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreProfiles = async () => {
+    if (!profilesHasMore || profilesLoadingMore || !profilesCursor) return;
+    setProfilesLoadingMore(true);
+    try {
+      const res = await fetchPublicProfilesPage(24, profilesCursor);
+      setPublicProfiles((prev) => mergeByKey(prev, res.items, (p) => p.uid));
+      setProfilesCursor(res.cursor);
+      setProfilesHasMore(res.hasMore);
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to load more profiles.'));
+    } finally {
+      setProfilesLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreOrgs = async () => {
+    if (!orgsHasMore || orgsLoadingMore || !orgsCursor) return;
+    setOrgsLoadingMore(true);
+    try {
+      const res = await fetchOrganizationsPage(24, orgsCursor);
+      setOrganizations((prev) => mergeByKey(prev, res.items, (o) => o.orgId));
+      setOrgsCursor(res.cursor);
+      setOrgsHasMore(res.hasMore);
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to load more organizations.'));
+    } finally {
+      setOrgsLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreJobs = async () => {
+    if (!jobsHasMore || jobsLoadingMore || !jobsCursor) return;
+    setJobsLoadingMore(true);
+    try {
+      const res = await fetchJobsPage(24, jobsCursor);
+      setJobs((prev) => mergeByKey(prev, res.items, (j) => j.jobId));
+      setJobsCursor(res.cursor);
+      setJobsHasMore(res.hasMore);
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to load more jobs.'));
+    } finally {
+      setJobsLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreNotifications = async () => {
+    if (!currentUser?.uid || !notifsHasMore || notifsLoadingMore || !notifsCursor) return;
+    setNotifsLoadingMore(true);
+    try {
+      const res = await fetchNotificationsPage(currentUser.uid, 25, notifsCursor);
+      setNotifications((prev) =>
+        mergeByKey(prev, res.items, (n) => n.notifId).sort(
+          (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
+        )
+      );
+      setNotifsCursor(res.cursor);
+      setNotifsHasMore(res.hasMore);
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to load more notifications.'));
+    } finally {
+      setNotifsLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreReports = async () => {
+    if (!reportsHasMore || reportsLoadingMore || !reportsCursor) return;
+    setReportsLoadingMore(true);
+    try {
+      const res = await fetchAdminReportsPage(30, reportsCursor);
+      setReports((prev) => mergeByKey(prev, res.items, (r) => r.reportId));
+      setReportsCursor(res.cursor);
+      setReportsHasMore(res.hasMore);
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to load more reports.'));
+    } finally {
+      setReportsLoadingMore(false);
+    }
   };
 
   const handleToggleLike = async (post: FeedPost) => {
@@ -566,7 +900,17 @@ function HiiDoctorsApp() {
       openRoleSignIn();
       return;
     }
+    if (isSuspended) {
+      showToast('Suspended accounts cannot like posts.');
+      return;
+    }
+    if (inFlightLikeIdsRef.current.has(post.postId)) {
+      return;
+    }
+
+    const prevPost = post;
     const currentlyLiked = likedPostIds.has(post.postId);
+
     const nextLiked = new Set(likedPostIds);
     if (currentlyLiked) nextLiked.delete(post.postId);
     else nextLiked.add(post.postId);
@@ -581,13 +925,32 @@ function HiiDoctorsApp() {
     );
 
     if (!post.isSeed) {
+      inFlightLikeIdsRef.current.add(post.postId);
       try {
-        await togglePostLike(post.postId, currentlyLiked, post.authorUid, currentProfile.name);
-      } catch {
-        // Revert optimistic update on error
-        setLikedPostIds(likedPostIds);
-        setPosts((prev) => prev.map((p) => (p.postId === post.postId ? post : p)));
-        showToast('Could not update like. Check your connection or account status.');
+        const result = await togglePostLike(post.postId, post.authorUid, currentProfile.name);
+        setLikedPostIds((prev) => {
+          const synced = new Set(prev);
+          if (result.liked) synced.add(post.postId);
+          else synced.delete(post.postId);
+          return synced;
+        });
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.postId === post.postId ? { ...p, likesCount: result.likesCount } : p
+          )
+        );
+      } catch (err) {
+        // Revert only this post's state without clobbering concurrent like toggles.
+        setLikedPostIds((prev) => {
+          const reverted = new Set(prev);
+          if (currentlyLiked) reverted.add(post.postId);
+          else reverted.delete(post.postId);
+          return reverted;
+        });
+        setPosts((prev) => prev.map((p) => (p.postId === post.postId ? prevPost : p)));
+        showToast(formatUserErrorMessage(err, 'Could not update like. Check your connection or account status.'));
+      } finally {
+        inFlightLikeIdsRef.current.delete(post.postId);
       }
     }
   };
@@ -610,6 +973,9 @@ function HiiDoctorsApp() {
     if (!currentUser || !currentProfile) {
       openRoleSignIn();
       return;
+    }
+    if (isSuspended) {
+      throw new Error('Suspended accounts cannot comment on posts.');
     }
     if (post.isSeed) {
       const localComment: PostComment = {
@@ -651,6 +1017,36 @@ function HiiDoctorsApp() {
     );
   };
 
+  const handleDeleteComment = async (post: FeedPost, commentId: string) => {
+    if (!currentUser) return;
+    const prevComments = commentsByPost[post.postId] ?? [];
+    const prevPost = post;
+    setCommentsByPost((prev) => ({
+      ...prev,
+      [post.postId]: (prev[post.postId] ?? []).filter((c) => c.commentId !== commentId),
+    }));
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.postId === post.postId ? { ...p, commentsCount: Math.max(0, p.commentsCount - 1) } : p
+      )
+    );
+    if (post.isSeed || commentId.startsWith('local_c_')) {
+      showToast('Comment removed.');
+      return;
+    }
+    try {
+      const res = await deletePostComment(post.postId, commentId);
+      setPosts((prev) =>
+        prev.map((p) => (p.postId === post.postId ? { ...p, commentsCount: res.commentsCount } : p))
+      );
+      showToast('Comment removed.');
+    } catch (err) {
+      setCommentsByPost((prev) => ({ ...prev, [post.postId]: prevComments }));
+      setPosts((prev) => prev.map((p) => (p.postId === post.postId ? prevPost : p)));
+      showToast(formatUserErrorMessage(err, 'Unable to remove comment right now.'));
+    }
+  };
+
   const handleDeletePost = async (postId: string) => {
     const prevPosts = posts;
     const target = posts.find((p) => p.postId === postId);
@@ -660,9 +1056,9 @@ function HiiDoctorsApp() {
         await deletePost(postId);
       }
       showToast('Post removed.');
-    } catch {
+    } catch (err) {
       setPosts(prevPosts);
-      showToast('Unable to remove post right now.');
+      showToast(formatUserErrorMessage(err, 'Unable to remove post right now.'));
     }
   };
 
@@ -671,41 +1067,64 @@ function HiiDoctorsApp() {
       openRoleSignIn();
       return;
     }
+    if (isSuspended) {
+      showToast('Suspended accounts cannot send connection requests.');
+      return;
+    }
     if (targetUid === currentUser.uid) return;
-    const existingId = getConnectionId(currentUser.uid, targetUid);
-    if (connections.some((c) => c.connectionId === existingId)) {
-      showToast('Connection already exists or is pending.');
+    if (targetUid.startsWith('seed_')) {
+      showToast('This is a sample preview profile. Connect with registered members instead.');
+      return;
+    }
+    const existing = findConnectionBetween(connections, currentUser.uid, targetUid);
+    if (existing) {
+      showToast(
+        existing.status === 'accepted'
+          ? 'You are already connected with this member.'
+          : 'A connection request is already pending.'
+      );
       return;
     }
     try {
       const rec = await sendConnectionRequest(targetUid, currentProfile.name);
-      setConnections((prev) => [rec, ...prev]);
+      setConnections((prev) => mergeByKey(prev, [rec], (c) => c.connectionId));
       showToast('Connection request sent.');
-    } catch {
-      showToast('Unable to send connection request.');
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to send connection request.'));
+      fetchUserConnections(currentUser.uid)
+        .then((fresh) => setConnections(fresh))
+        .catch(() => {});
     }
   };
 
   const handleAcceptConnection = async (conn: ConnectionRecord) => {
     if (!currentProfile) return;
+    if (isSuspended) {
+      showToast('Suspended accounts cannot accept connection requests.');
+      return;
+    }
     try {
       await acceptConnectionRequest(conn, currentProfile.name);
       setConnections((prev) =>
         prev.map((c) => (c.connectionId === conn.connectionId ? { ...c, status: 'accepted' } : c))
       );
       showToast('Connection accepted.');
-    } catch {
-      showToast('Unable to accept connection.');
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to accept connection.'));
     }
   };
 
   const handleRemoveConnection = async (connectionId: string) => {
+    if (isSuspended) {
+      showToast('Suspended accounts cannot modify connections.');
+      return;
+    }
     try {
       await removeConnection(connectionId);
       setConnections((prev) => prev.filter((c) => c.connectionId !== connectionId));
       showToast('Connection removed.');
-    } catch {
-      showToast('Unable to remove connection.');
+    } catch (err) {
+      showToast(formatUserErrorMessage(err, 'Unable to remove connection.'));
     }
   };
 
@@ -714,16 +1133,30 @@ function HiiDoctorsApp() {
       openRoleSignIn();
       return;
     }
+    if (isSuspended) {
+      showToast('Suspended accounts cannot change follow settings.');
+      return;
+    }
+    if (targetId.startsWith('seed_')) {
+      showToast('This is a sample preview item. Follow registered organizations or members instead.');
+      return;
+    }
     const key = `${targetType}:${targetId}`;
     const currently = follows.has(key);
-    const prevFollows = follows;
     const prevOrgs = organizations;
-    const next = new Set(follows);
-    if (currently) next.delete(key);
-    else next.add(key);
-    setFollows(next);
-
     const org = targetType === 'org' ? organizations.find((o) => o.orgId === targetId) : undefined;
+    if (!currently && org && !org.isActive) {
+      showToast('This organization is currently suspended and cannot be followed.');
+      return;
+    }
+
+    setFollows((prev) => {
+      const next = new Set(prev);
+      if (currently) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
     if (org) {
       setOrganizations((prev) =>
         prev.map((o) =>
@@ -735,12 +1168,34 @@ function HiiDoctorsApp() {
     }
 
     try {
-      await toggleFollow(targetType, targetId, currently, Boolean(org && !org.isSeed));
-      showToast(currently ? 'Unfollowed.' : 'Now following.');
-    } catch {
-      setFollows(prevFollows);
+      const res = await toggleFollow(
+        targetType,
+        targetId,
+        currently,
+        Boolean(org && !org.isSeed),
+        currentProfile?.name
+      );
+      setFollows((prev) => {
+        const synced = new Set(prev);
+        if (res.following) synced.add(key);
+        else synced.delete(key);
+        return synced;
+      });
+      if (res.followersCount !== undefined && targetType === 'org') {
+        setOrganizations((prev) =>
+          prev.map((o) => (o.orgId === targetId ? { ...o, followersCount: res.followersCount! } : o))
+        );
+      }
+      showToast(res.following ? 'Now following.' : 'Unfollowed.');
+    } catch (err) {
+      setFollows((prev) => {
+        const reverted = new Set(prev);
+        if (currently) reverted.add(key);
+        else reverted.delete(key);
+        return reverted;
+      });
       setOrganizations(prevOrgs);
-      showToast('Unable to update follow status.');
+      showToast(formatUserErrorMessage(err, 'Unable to update follow status.'));
     }
   };
 
@@ -753,8 +1208,7 @@ function HiiDoctorsApp() {
   }) => {
     const created = await createOrganization(input);
     setOrganizations((prev) => [created, ...prev]);
-    setSelectedOrgId(created.orgId);
-    setActiveView('org-detail');
+    navigateTo({ view: 'org-detail', orgId: created.orgId });
     showToast(`Organization page "${created.name}" created.`);
   };
 
@@ -782,9 +1236,9 @@ function HiiDoctorsApp() {
     try {
       if (target && !target.isSeed) await deleteJob(jobId);
       showToast('Job listing removed.');
-    } catch {
+    } catch (err) {
       setJobs(previous);
-      showToast('Unable to remove job listing. Permission denied or offline.');
+      showToast(formatUserErrorMessage(err, 'Unable to remove job listing.'));
     }
   };
 
@@ -795,15 +1249,15 @@ function HiiDoctorsApp() {
       );
       await markNotificationRead(notif.notifId).catch(() => {});
     }
-    if (notif.referenceType === 'network') setActiveView('network');
+    if (notif.referenceType === 'network') navigateTo({ view: 'network' });
     else if (notif.referenceType === 'messages') {
-      if (currentUser?.uid && notif.actorUid) {
-        setActiveRecipientUid(notif.actorUid);
-      }
-      setActiveView('messages');
+      navigateTo({
+        view: 'messages',
+        recipientUid: currentUser?.uid && notif.actorUid ? notif.actorUid : null,
+      });
     } else if (notif.referenceType === 'org') handleOpenOrg(notif.referenceId);
-    else if (notif.referenceType === 'job') setActiveView('jobs');
-    else setActiveView('feed');
+    else if (notif.referenceType === 'job') navigateTo({ view: 'jobs' });
+    else navigateTo({ view: 'feed' });
   };
 
   const handleExportData = () => {
@@ -825,20 +1279,149 @@ function HiiDoctorsApp() {
     showToast('Data export downloaded.');
   };
 
-  const handleDeleteAccount = async () => {
+  useEffect(() => {
+    if (!currentUser || activeView !== 'settings') {
+      return;
+    }
+    const uid = currentUser.uid;
+    const unsubscribe = subscribeAccountDeletionJob(
+      uid,
+      (job) => {
+        setDeletionJob(job);
+        if (job?.status === 'failed' && job.lastErrorMessage) {
+          setDeletionError(job.lastErrorMessage);
+        } else if (job?.status === 'completed') {
+          setDeletionError(null);
+        }
+      },
+      () => {
+        // Keep UI calm if rules or function aren't deployed yet.
+      }
+    );
+    return unsubscribe;
+  }, [currentUser, activeView]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setDeletionJob(null);
+      setDeletionError(null);
+      setDeletionBusy(false);
+      deletionInFlightRef.current = false;
+    }
+  }, [currentUser]);
+
+  const formatDeleteAccountError = (err: unknown): string => {
+    const code = ((err as { code?: string } | null)?.code ?? '').toLowerCase();
+    const message = err instanceof Error ? err.message : '';
+    if (code === 'functions/not-found' || code === 'not-found') {
+      return 'Server-side account deletion service is not deployed yet. No data was deleted.';
+    }
+    if (code === 'functions/unavailable') {
+      return 'Account deletion service is temporarily unavailable. Please try again shortly.';
+    }
+    if (code === 'functions/unauthenticated') {
+      return 'Please sign in again to verify your identity before deleting your account.';
+    }
+    if (code === 'functions/aborted') {
+      return message || 'An account deletion request is already in progress. Please wait.';
+    }
+    if (
+      code === 'functions/permission-denied' ||
+      code === 'functions/failed-precondition' ||
+      code === 'functions/invalid-argument'
+    ) {
+      return message || formatUserErrorMessage(err, 'Unable to start account deletion.');
+    }
+    return formatUserErrorMessage(
+      err,
+      'Unable to complete account deletion right now. Your account was not marked deleted — retry to resume.'
+    );
+  };
+
+  const handleDeleteAccount = async (options: { confirmPhrase: string; resume?: boolean }) => {
     if (!currentUser) return;
+    if (deletionInFlightRef.current) {
+      showToast('Account deletion is already in progress. Please wait.');
+      return;
+    }
+    if (deletionJob?.status === 'processing') {
+      showToast('Account deletion is already running on the server.');
+      return;
+    }
+    if (options.confirmPhrase.trim() !== 'DELETE') {
+      setDeletionError('Type DELETE to confirm permanent account deletion.');
+      return;
+    }
+
+    setDeletionError(null);
+    if (currentProfile?.isActive === false) {
+      const msg = 'Suspended accounts cannot self-delete. Contact support.';
+      setDeletionError(msg);
+      showToast(msg);
+      return;
+    }
+
+    deletionInFlightRef.current = true;
+    setDeletionBusy(true);
+    const targetUid = currentUser.uid;
+
     try {
-      await deleteOwnAccountData(currentUser.uid);
-      await signOut(auth);
-      setPublicProfiles((prev) => prev.filter((p) => p.uid !== currentUser.uid));
-      setActiveView('feed');
-      showToast('Your account data has been removed.');
-    } catch {
-      showToast(
-        currentProfile?.isActive === false
-          ? 'Suspended accounts cannot self-delete. Contact support.'
-          : 'Unable to delete account data right now. Please try again.'
-      );
+      // Re-authenticate and force-refresh the ID token BEFORE invoking deleteAccount
+      // if the sign-in timestamp is older than 4 minutes (backend enforces <= 5 min).
+      const lastSignInMs = currentUser.metadata.lastSignInTime
+        ? Date.parse(currentUser.metadata.lastSignInTime)
+        : Number.NaN;
+      const isSessionStale = Number.isNaN(lastSignInMs) || Date.now() - lastSignInMs > 4 * 60 * 1000;
+      if (isSessionStale) {
+        try {
+          await reauthenticateWithPopup(currentUser, googleProvider);
+          await currentUser.getIdToken(true);
+        } catch (reauthErr) {
+          const msg = formatUserErrorMessage(
+            reauthErr,
+            'Recent Google re-authentication is required before deleting your account. No data was deleted.'
+          );
+          setDeletionError(msg);
+          showToast(msg);
+          return;
+        }
+      }
+
+      const response = await requestServerAccountDeletion({
+        confirmPhrase: options.confirmPhrase.trim(),
+        resume: options.resume,
+      });
+
+      // Never claim "Account deleted" unless the backend explicitly confirms both
+      // job completion AND Firebase Auth user deletion.
+      if (response.status === 'pending' || response.hasMoreWork) {
+        const msg =
+          'Batch completed and progress was saved. Click Continue Account Deletion to finish remaining records.';
+        setDeletionError(msg);
+        showToast(msg);
+        return;
+      }
+      if (response.status !== 'completed' || !response.authUserDeleted) {
+        const msg =
+          'Account deletion has not finished yet. Check status below and retry if needed.';
+        setDeletionError(msg);
+        showToast(msg);
+        return;
+      }
+
+      setDeletionError(null);
+      setDeletionJob(null);
+      setPublicProfiles((prev) => prev.filter((p) => p.uid !== targetUid));
+      await signOut(auth).catch(() => {});
+      navigateTo({ view: 'feed' }, { replace: true });
+      showToast('Your account and data have been permanently deleted.');
+    } catch (err) {
+      const msg = formatDeleteAccountError(err);
+      setDeletionError(msg);
+      showToast(msg);
+    } finally {
+      deletionInFlightRef.current = false;
+      setDeletionBusy(false);
     }
   };
 
@@ -852,9 +1435,29 @@ function HiiDoctorsApp() {
     try {
       await toggleUserActiveStatus(uid, nextActive);
       showToast(nextActive ? 'Account reactivated.' : 'Account blocked.');
-    } catch {
+    } catch (err) {
       setPublicProfiles(previous);
-      showToast('Unable to update account status. Permission denied or offline.');
+      showToast(formatUserErrorMessage(err, 'Unable to update account status.'));
+    }
+  };
+
+  const handleToggleOrgActive = async (orgId: string, nextActive: boolean) => {
+    if (!adminAccess.isAdmin) {
+      showToast('Admin authorization required.');
+      return;
+    }
+    const target = organizations.find((o) => o.orgId === orgId);
+    if (!target || target.isSeed) return;
+    const previous = organizations;
+    setOrganizations((prev) =>
+      prev.map((o) => (o.orgId === orgId ? { ...o, isActive: nextActive } : o))
+    );
+    try {
+      await toggleOrganizationActiveStatus(orgId, nextActive);
+      showToast(nextActive ? 'Organization reactivated.' : 'Organization suspended.');
+    } catch (err) {
+      setOrganizations(previous);
+      showToast(formatUserErrorMessage(err, 'Unable to update organization status.'));
     }
   };
 
@@ -864,14 +1467,18 @@ function HiiDoctorsApp() {
       return;
     }
     const target = organizations.find((o) => o.orgId === orgId);
+    if (!target || target.isSeed) {
+      showToast('Sample preview organizations cannot be deleted.');
+      return;
+    }
     const previous = organizations;
     setOrganizations((prev) => prev.filter((o) => o.orgId !== orgId));
     try {
-      if (target && !target.isSeed) await deleteOrganization(orgId);
+      await deleteOrganization(orgId);
       showToast('Organization removed.');
-    } catch {
+    } catch (err) {
       setOrganizations(previous);
-      showToast('Unable to remove organization. Permission denied or offline.');
+      showToast(formatUserErrorMessage(err, 'Unable to remove organization.'));
     }
   };
 
@@ -983,10 +1590,15 @@ function HiiDoctorsApp() {
       <TopNav
         activeView={activeView}
         searchQuery={globalSearchQuery}
-        onSearchQueryChange={(q) => setGlobalSearchQuery(q)}
+        onSearchQueryChange={(q) => {
+          setGlobalSearchQuery(q);
+          if (activeView === 'search') {
+            navigateTo({ view: 'search', searchQuery: q }, { replace: true, scrollTop: false });
+          }
+        }}
         onSearchSubmit={(q) => {
           setGlobalSearchQuery(q);
-          handleNavigate('search');
+          navigateTo({ view: 'search', searchQuery: q });
         }}
         onNavigate={handleNavigate}
         isSignedIn={Boolean(currentUser)}
@@ -1031,6 +1643,22 @@ function HiiDoctorsApp() {
         }
       >
 
+      {activeView === 'onboarding' && !currentUser && (
+        <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+          <h1 className="font-display text-2xl font-bold text-[#0F172A]">Sign in to create your profile</h1>
+          <p className="text-sm text-[#64748B]">
+            Choose your account type and sign in with Google to complete onboarding.
+          </p>
+          <button
+            type="button"
+            onClick={openRoleSignIn}
+            className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+          >
+            Sign In with Google
+          </button>
+        </main>
+      )}
+
       {activeView === 'onboarding' && currentUser && (
         <OnboardingView
           uid={currentUser.uid}
@@ -1040,8 +1668,15 @@ function HiiDoctorsApp() {
           initialRole={pendingRole}
           existingProfile={currentProfile}
           settings={settings}
+          isSuspended={isSuspended}
           onComplete={handleCompleteOnboarding}
-          onCancel={() => setActiveView(currentProfile?.onboardingCompleted ? 'profile' : 'feed')}
+          onCancel={() =>
+            navigateTo(
+              currentProfile?.onboardingCompleted
+                ? { view: 'profile', profileUid: currentUser.uid }
+                : { view: 'feed' }
+            )
+          }
         />
       )}
 
@@ -1050,6 +1685,7 @@ function HiiDoctorsApp() {
           profile={currentProfile}
           isSignedIn={Boolean(currentUser)}
           isAdmin={isAdmin}
+          isSuspended={isSuspended}
           posts={visibleFeedPosts}
           likedPostIds={likedPostIds}
           commentsByPost={commentsByPost}
@@ -1060,17 +1696,21 @@ function HiiDoctorsApp() {
           hashtagFilter={hashtagFilter}
           unreadNotifications={unreadNotifications}
           connectionsCount={acceptedConnectionsCount}
+          connectionsLoading={connectionsLoading}
           loading={feedLoading}
+          hasMorePosts={postsHasMore}
+          loadingMorePosts={postsLoadingMore}
+          onLoadMorePosts={handleLoadMorePosts}
           onSetHashtagFilter={setHashtagFilter}
           onCreatePost={handleCreatePost}
           onToggleLike={handleToggleLike}
           onLoadComments={handleLoadComments}
           onAddComment={handleAddComment}
+          onDeleteComment={handleDeleteComment}
           onDeletePost={handleDeletePost}
           onOpenProfile={handleOpenProfile}
           onOpenOrg={handleOpenOrg}
           onConnect={handleConnect}
-          onMessage={handleStartMessage}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
           onNavigate={(v) => handleNavigate(v)}
           onSignIn={openRoleSignIn}
@@ -1084,8 +1724,10 @@ function HiiDoctorsApp() {
         <NetworkView
           isSignedIn={Boolean(currentUser)}
           currentUid={currentUser?.uid ?? null}
+          isSuspended={isSuspended}
           allProfiles={publicProfiles}
           connections={connections}
+          connectionsLoading={connectionsLoading}
           suggestedProfiles={suggestedProfiles}
           organizations={organizations}
           followedOrgIds={followedOrgIds}
@@ -1108,14 +1750,32 @@ function HiiDoctorsApp() {
           settings={settings}
           followedOrgIds={followedOrgIds}
           isSignedIn={Boolean(currentUser)}
+          currentUid={currentUser?.uid ?? null}
+          isSuspended={isSuspended}
+          connections={connections}
+          connectionsLoading={connectionsLoading}
+          hasMoreProfiles={profilesHasMore}
+          loadingMoreProfiles={profilesLoadingMore}
+          onLoadMoreProfiles={handleLoadMoreProfiles}
+          hasMoreOrgs={orgsHasMore}
+          loadingMoreOrgs={orgsLoadingMore}
+          onLoadMoreOrgs={handleLoadMoreOrgs}
+          hasMoreJobs={jobsHasMore}
+          loadingMoreJobs={jobsLoadingMore}
+          onLoadMoreJobs={handleLoadMoreJobs}
           onSignIn={openRoleSignIn}
           onOpenProfile={handleOpenProfile}
           onOpenOrg={handleOpenOrg}
           onConnect={handleConnect}
+          onAcceptConnection={handleAcceptConnection}
+          onRemoveConnection={handleRemoveConnection}
           onMessage={handleStartMessage}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
           externalQuery={globalSearchQuery}
-          onExternalQueryChange={setGlobalSearchQuery}
+          onExternalQueryChange={(q) => {
+            setGlobalSearchQuery(q);
+            navigateTo({ view: 'search', searchQuery: q }, { replace: true, scrollTop: false });
+          }}
         />
       )}
 
@@ -1125,11 +1785,32 @@ function HiiDoctorsApp() {
           settings={settings}
           followedOrgIds={followedOrgIds}
           isSignedIn={Boolean(currentUser)}
+          isSuspended={isSuspended}
+          hasMore={orgsHasMore}
+          loadingMore={orgsLoadingMore}
+          onLoadMore={handleLoadMoreOrgs}
           onSignIn={openRoleSignIn}
           onOpenOrg={handleOpenOrg}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
           onCreateOrg={handleCreateOrg}
         />
+      )}
+
+      {activeView === 'org-detail' && !activeOrg && (
+        <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
+          {feedLoading ? 'Loading organization...' : (
+            <div className="space-y-3">
+              <p>Organization not found.</p>
+              <button
+                type="button"
+                onClick={() => navigateTo({ view: 'organizations' })}
+                className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium cursor-pointer"
+              >
+                Browse Organizations
+              </button>
+            </div>
+          )}
+        </main>
       )}
 
       {activeView === 'org-detail' && activeOrg && (
@@ -1142,15 +1823,16 @@ function HiiDoctorsApp() {
           )}
           isFollowing={followedOrgIds.has(activeOrg.orgId)}
           isOrgOwnerOrAdmin={Boolean(
-            currentUser && (activeOrg.ownerUid === currentUser.uid || isAdmin)
+            currentUser && (activeOrg.ownerUid === currentUser.uid || isActiveOrgAdmin || isAdmin)
           )}
           isSignedIn={Boolean(currentUser)}
+          isSuspended={isSuspended}
           currentUid={currentUser?.uid ?? null}
           isAdmin={isAdmin}
           settings={settings}
           likedPostIds={likedPostIds}
           commentsByPost={commentsByPost}
-          onBack={() => setActiveView('organizations')}
+          onBack={() => navigateTo({ view: 'organizations' })}
           onToggleFollow={() => handleToggleFollow('org', activeOrg.orgId)}
           onCreateOrgPost={(content) => handleCreateOrgPost(activeOrg, content)}
           onCreateOrgJob={(input) => handleCreateJob(activeOrg, input)}
@@ -1158,6 +1840,7 @@ function HiiDoctorsApp() {
           onToggleLike={handleToggleLike}
           onLoadComments={handleLoadComments}
           onAddComment={handleAddComment}
+          onDeleteComment={handleDeleteComment}
           onDeletePost={handleDeletePost}
           onOpenProfile={handleOpenProfile}
           onReport={(targetType, targetId, targetLabel) =>
@@ -1167,7 +1850,14 @@ function HiiDoctorsApp() {
       )}
 
       {activeView === 'jobs' && (
-        <JobsView jobs={jobs} settings={settings} onOpenOrg={handleOpenOrg} />
+        <JobsView
+          jobs={jobs}
+          settings={settings}
+          hasMore={jobsHasMore}
+          loadingMore={jobsLoadingMore}
+          onLoadMore={handleLoadMoreJobs}
+          onOpenOrg={handleOpenOrg}
+        />
       )}
 
       {activeView === 'messages' && (
@@ -1175,12 +1865,18 @@ function HiiDoctorsApp() {
           isSignedIn={Boolean(currentUser)}
           currentUid={currentUser?.uid ?? null}
           currentProfile={currentProfile}
+          isSuspended={isSuspended}
           allProfiles={publicProfiles}
+          connections={connections}
+          connectionsLoading={connectionsLoading}
           conversations={conversations}
           activeRecipientUid={activeRecipientUid}
           messages={activeMessages}
-          onSelectRecipient={setActiveRecipientUid}
+          onSelectRecipient={handleSelectRecipient}
           onSendMessage={handleSendMessage}
+          onConnect={handleConnect}
+          onAcceptConnection={handleAcceptConnection}
+          onNavigateNetwork={() => navigateTo({ view: 'network' })}
           onOpenProfile={handleOpenProfile}
           onSignIn={openRoleSignIn}
         />
@@ -1194,20 +1890,37 @@ function HiiDoctorsApp() {
         />
       )}
 
+      {activeView === 'profile' && !activeProfile && (
+        <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
+          {feedLoading ? 'Loading profile...' : (
+            <div className="space-y-3">
+              <p>{currentUser ? 'Profile not found.' : 'Sign in to view your profile.'}</p>
+              <button
+                type="button"
+                onClick={() => (currentUser ? navigateTo({ view: 'feed' }) : openRoleSignIn())}
+                className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium cursor-pointer"
+              >
+                {currentUser ? 'Back to Feed' : 'Sign In'}
+              </button>
+            </div>
+          )}
+        </main>
+      )}
+
       {activeView === 'profile' && activeProfile && (
         <ProfileView
           profile={activeProfile}
           isOwnProfile={Boolean(currentUser && activeProfile.uid === currentUser.uid)}
           isSignedIn={Boolean(currentUser)}
+          isSuspended={isSuspended}
           currentUid={currentUser?.uid ?? null}
           isAdmin={isAdmin}
           connection={
             currentUser
-              ? connections.find(
-                  (c) => c.connectionId === getConnectionId(currentUser.uid, activeProfile.uid)
-                ) ?? null
+              ? findConnectionBetween(connections, currentUser.uid, activeProfile.uid)
               : null
           }
+          connectionsLoading={connectionsLoading}
           isFollowing={follows.has(`user:${activeProfile.uid}`)}
           authoredPosts={posts.filter((p) => p.authorUid === activeProfile.uid)}
           connections={
@@ -1219,17 +1932,19 @@ function HiiDoctorsApp() {
                     return publicProfiles.find((p) => p.uid === other);
                   })
                   .filter((p): p is PublicProfile => Boolean(p))
-              : publicProfiles.filter((p) => p.uid !== activeProfile.uid && p.isActive).slice(0, 4)
+              : []
           }
           likedPostIds={likedPostIds}
           commentsByPost={commentsByPost}
-          onEditProfile={() => setActiveView('onboarding')}
+          onEditProfile={() => navigateTo({ view: 'onboarding' })}
           onConnect={handleConnect}
           onAcceptConnection={handleAcceptConnection}
+          onRemoveConnection={handleRemoveConnection}
           onToggleFollow={(uid) => handleToggleFollow('user', uid)}
           onToggleLike={handleToggleLike}
           onLoadComments={handleLoadComments}
           onAddComment={handleAddComment}
+          onDeleteComment={handleDeleteComment}
           onDeletePost={handleDeletePost}
           onOpenProfile={handleOpenProfile}
           onOpenOrg={handleOpenOrg}
@@ -1242,20 +1957,48 @@ function HiiDoctorsApp() {
 
       {activeView === 'notifications' && (
         <NotificationsView
+          isSignedIn={Boolean(currentUser)}
+          onSignIn={openRoleSignIn}
           notifications={notifications}
+          hasMore={notifsHasMore}
+          loadingMore={notifsLoadingMore}
+          onLoadMore={handleLoadMoreNotifications}
           onMarkRead={handleMarkNotificationRead}
         />
       )}
 
       {activeView === 'settings' && (
         <SettingsView
+          isSignedIn={Boolean(currentUser)}
+          onSignIn={openRoleSignIn}
           profile={currentProfile}
           email={currentUser?.email ?? null}
-          onEditProfile={() => setActiveView('onboarding')}
+          onEditProfile={() => navigateTo({ view: 'onboarding' })}
           onExportData={handleExportData}
           onDeleteAccount={handleDeleteAccount}
           onSignOut={handleSignOut}
+          deletionJob={deletionJob}
+          deletionError={deletionError}
+          deletionBusy={deletionBusy}
         />
+      )}
+
+      {activeView === 'admin' && !isAdmin && (
+        <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+          <h1 className="font-display text-2xl font-bold text-[#0F172A]">Admin access required</h1>
+          <p className="text-sm text-[#64748B]">
+            {currentUser
+              ? 'Your account does not have permission to access the moderation console.'
+              : 'Sign in with an authorized administrator account to continue.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => (currentUser ? navigateTo({ view: 'feed' }) : openRoleSignIn())}
+            className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+          >
+            {currentUser ? 'Back to Feed' : 'Sign In'}
+          </button>
+        </main>
       )}
 
       {activeView === 'admin' && isAdmin && (
@@ -1267,7 +2010,20 @@ function HiiDoctorsApp() {
           settings={settings}
           adminRole={adminAccess.role}
           canManagePlatform={adminAccess.isAdmin}
+          hasMoreProfiles={profilesHasMore}
+          loadingMoreProfiles={profilesLoadingMore}
+          onLoadMoreProfiles={handleLoadMoreProfiles}
+          hasMoreOrgs={orgsHasMore}
+          loadingMoreOrgs={orgsLoadingMore}
+          onLoadMoreOrgs={handleLoadMoreOrgs}
+          hasMorePosts={postsHasMore}
+          loadingMorePosts={postsLoadingMore}
+          onLoadMorePosts={handleLoadMorePosts}
+          hasMoreReports={reportsHasMore}
+          loadingMoreReports={reportsLoadingMore}
+          onLoadMoreReports={handleLoadMoreReports}
           onToggleUserActive={handleToggleUserActive}
+          onToggleOrgActive={handleToggleOrgActive}
           onDeletePost={handleDeletePost}
           onDeleteOrg={handleDeleteOrg}
           onResolveReport={handleResolveReport}

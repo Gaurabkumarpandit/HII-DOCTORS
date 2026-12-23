@@ -1,15 +1,25 @@
 import { useState } from 'react';
 import { ExternalLink, MapPin, Search } from 'lucide-react';
 import type { JobListing, PlatformSettings } from '../types';
-import { filterJobs, formatRelativeDate } from '../utils/validation';
+import { filterJobs, formatRelativeDate, isEmailAddress } from '../utils/validation';
 
 interface JobsViewProps {
   jobs: JobListing[];
   settings: PlatformSettings;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   onOpenOrg: (orgId: string) => void;
 }
 
-export function JobsView({ jobs, settings, onOpenOrg }: JobsViewProps) {
+export function JobsView({
+  jobs,
+  settings,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  onOpenOrg,
+}: JobsViewProps) {
   const [query, setQuery] = useState('');
   const [specialty, setSpecialty] = useState('');
   const [location, setLocation] = useState('');
@@ -110,18 +120,32 @@ export function JobsView({ jobs, settings, onOpenOrg }: JobsViewProps) {
                     >
                       Apply Externally <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                     </a>
-                  ) : (
+                  ) : isEmailAddress(job.applicationLink) ? (
                     <a
                       href={`mailto:${job.applicationLink}?subject=${encodeURIComponent(`Application: ${job.title}`)}`}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE]"
                     >
                       Contact: {job.applicationLink}
                     </a>
+                  ) : (
+                    <span className="text-sm text-[#475569]">{job.applicationLink}</span>
                   )}
                 </div>
               )}
             </article>
           ))}
+          {hasMore && onLoadMore && (
+            <div className="text-center pt-2">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={onLoadMore}
+                className="px-5 py-2 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+              >
+                {loadingMore ? 'Loading jobs...' : 'Load more jobs'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </main>

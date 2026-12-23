@@ -8,9 +8,11 @@ interface ProfileViewProps {
   profile: PublicProfile;
   isOwnProfile: boolean;
   isSignedIn: boolean;
+  isSuspended?: boolean;
   currentUid: string | null;
   isAdmin: boolean;
   connection: ConnectionRecord | null;
+  connectionsLoading?: boolean;
   isFollowing: boolean;
   authoredPosts: FeedPost[];
   connections: PublicProfile[];
@@ -19,10 +21,12 @@ interface ProfileViewProps {
   onEditProfile: () => void;
   onConnect: (targetUid: string) => void;
   onAcceptConnection: (conn: ConnectionRecord) => void;
+  onRemoveConnection?: (connectionId: string) => void;
   onToggleFollow: (targetUid: string) => void;
   onToggleLike: (post: FeedPost) => void;
   onLoadComments: (postId: string) => void;
   onAddComment: (post: FeedPost, content: string) => Promise<void>;
+  onDeleteComment?: (post: FeedPost, commentId: string) => Promise<void> | void;
   onDeletePost: (postId: string) => void;
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
@@ -34,9 +38,11 @@ export function ProfileView({
   profile,
   isOwnProfile,
   isSignedIn,
+  isSuspended = false,
   currentUid,
   isAdmin,
   connection,
+  connectionsLoading = false,
   isFollowing,
   authoredPosts,
   connections,
@@ -45,10 +51,12 @@ export function ProfileView({
   onEditProfile,
   onConnect,
   onAcceptConnection,
+  onRemoveConnection,
   onToggleFollow,
   onToggleLike,
   onLoadComments,
   onAddComment,
+  onDeleteComment,
   onDeletePost,
   onOpenProfile,
   onOpenOrg,
@@ -78,54 +86,103 @@ export function ProfileView({
       );
     }
 
-    let connectBtn = (
+    const isConnected = connection?.status === 'accepted';
+    const isPendingSent = connection?.status === 'pending' && connection.requesterUid === currentUid;
+    const isPendingReceived = connection?.status === 'pending' && connection.addresseeUid === currentUid;
+
+    let connectionControls = (
       <button
         type="button"
+        disabled={isSignedIn && isSuspended}
         onClick={() => onConnect(profile.uid)}
-        className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
+        className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
       >
         Connect
       </button>
     );
 
-    if (connection?.status === 'accepted') {
-      connectBtn = (
-        <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#334155] text-sm font-medium whitespace-nowrap">
-          Connected
+    if (isSignedIn && connectionsLoading) {
+      connectionControls = (
+        <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#64748B] text-sm font-medium whitespace-nowrap">
+          Loading...
         </span>
       );
-    } else if (connection?.status === 'pending' && connection.requesterUid === currentUid) {
-      connectBtn = (
-        <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#475569] text-sm font-medium whitespace-nowrap">
-          Request Sent
-        </span>
+    } else if (isConnected) {
+      connectionControls = (
+        <>
+          <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#334155] text-sm font-medium whitespace-nowrap">
+            Connected
+          </span>
+          <button
+            type="button"
+            onClick={() => onMessage(profile.uid)}
+            className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
+          >
+            Message
+          </button>
+          {onRemoveConnection && connection && (
+            <button
+              type="button"
+              disabled={isSuspended}
+              onClick={() => onRemoveConnection(connection.connectionId)}
+              className="px-3 py-2 rounded-lg border border-[#CBD5E1] text-[#64748B] text-sm font-medium hover:text-[#B91C1C] hover:border-[#FCA5A5] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+            >
+              Remove
+            </button>
+          )}
+        </>
       );
-    } else if (connection?.status === 'pending' && connection.addresseeUid === currentUid) {
-      connectBtn = (
-        <button
-          type="button"
-          onClick={() => onAcceptConnection(connection)}
-          className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
-        >
-          Accept Request
-        </button>
+    } else if (isPendingSent && connection) {
+      connectionControls = (
+        <>
+          <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#475569] text-sm font-medium whitespace-nowrap">
+            Pending
+          </span>
+          {onRemoveConnection && (
+            <button
+              type="button"
+              disabled={isSuspended}
+              onClick={() => onRemoveConnection(connection.connectionId)}
+              className="px-3 py-2 rounded-lg border border-[#CBD5E1] text-[#475569] text-sm font-medium hover:bg-[#F4F7FB] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+            >
+              Cancel
+            </button>
+          )}
+        </>
+      );
+    } else if (isPendingReceived && connection) {
+      connectionControls = (
+        <>
+          <button
+            type="button"
+            disabled={isSuspended}
+            onClick={() => onAcceptConnection(connection)}
+            className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+          >
+            Accept
+          </button>
+          {onRemoveConnection && (
+            <button
+              type="button"
+              disabled={isSuspended}
+              onClick={() => onRemoveConnection(connection.connectionId)}
+              className="px-4 py-2 rounded-lg border border-[#CBD5E1] text-[#475569] text-sm font-medium hover:bg-[#F4F7FB] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+            >
+              Reject
+            </button>
+          )}
+        </>
       );
     }
 
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {connectBtn}
+        {connectionControls}
         <button
           type="button"
-          onClick={() => onMessage(profile.uid)}
-          className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap"
-        >
-          Message
-        </button>
-        <button
-          type="button"
+          disabled={isSignedIn && isSuspended}
           onClick={() => onToggleFollow(profile.uid)}
-          className={`px-4 py-2 rounded-lg text-sm font-medium border cursor-pointer whitespace-nowrap ${
+          className={`px-4 py-2 rounded-lg text-sm font-medium border disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap ${
             isFollowing
               ? 'border-[#0B5ED7] bg-[#EBF3FE] text-[#0B5ED7]'
               : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#F4F7FB]'
@@ -133,7 +190,7 @@ export function ProfileView({
         >
           {isFollowing ? 'Following' : 'Follow'}
         </button>
-        {isSignedIn && (
+        {isSignedIn && !isSuspended && (
           <button
             type="button"
             aria-label={`Report ${profile.name}`}
@@ -234,7 +291,7 @@ export function ProfileView({
           {[
             { id: 'about', label: 'About & Details' },
             { id: 'posts', label: `Posts (${authoredPosts.length})` },
-            { id: 'connections', label: `Connections (${connections.length})` },
+            { id: 'connections', label: `Connections (${isOwnProfile ? connections.length : profile.connectionsCount || 0})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -394,11 +451,13 @@ export function ProfileView({
                 isLiked={likedPostIds.has(post.postId)}
                 comments={commentsByPost[post.postId] ?? []}
                 isSignedIn={isSignedIn}
+                isSuspended={isSuspended}
                 currentUid={currentUid}
                 isAdmin={isAdmin}
                 onToggleLike={onToggleLike}
                 onLoadComments={onLoadComments}
                 onAddComment={onAddComment}
+                onDeleteComment={onDeleteComment}
                 onDeletePost={onDeletePost}
                 onOpenProfile={onOpenProfile}
                 onOpenOrg={onOpenOrg}
@@ -414,7 +473,11 @@ export function ProfileView({
         <section className="bg-white border border-[#DCE4EE] rounded-xl p-6">
           <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-4">Connections</h2>
           {connections.length === 0 ? (
-            <p className="text-sm text-[#64748B]">No connections listed yet.</p>
+            <p className="text-sm text-[#64748B]">
+              {isOwnProfile
+                ? 'No connections listed yet.'
+                : 'Connections list is private.'}
+            </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {connections.map((conn) => (

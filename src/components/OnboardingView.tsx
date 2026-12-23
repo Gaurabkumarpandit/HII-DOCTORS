@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import type { AccountType, PlatformSettings, PublicProfile } from '../types';
+import { formatUserErrorMessage } from '../firebase';
 import {
   parseCommaTags,
   showsClinicalMetricsForSpecialty,
+  validateDoctorOptionalFields,
   validateDoctorStep1,
   validateGeneralUserOnboarding,
 } from '../utils/validation';
@@ -16,6 +18,7 @@ interface OnboardingViewProps {
   initialRole: AccountType;
   existingProfile: PublicProfile | null;
   settings: PlatformSettings;
+  isSuspended?: boolean;
   onComplete: (payload: Partial<PublicProfile> & { name: string; accountType: AccountType; onboardingCompleted: boolean }) => Promise<void>;
   onCancel: () => void;
 }
@@ -26,6 +29,7 @@ export function OnboardingView({
   initialRole,
   existingProfile,
   settings,
+  isSuspended = false,
   onComplete,
   onCancel,
 }: OnboardingViewProps) {
@@ -89,14 +93,38 @@ export function OnboardingView({
       if (Object.keys(nextErrors).length > 0) return;
       setStep(2);
     } else if (step === 2) {
-      setErrors({});
+      const nextErrors = validateDoctorOptionalFields({
+        photoUrl,
+        coverUrl,
+        contactWebsite,
+        surgeriesCount: showMetrics ? surgeriesCount : '',
+        proceduresCount: showMetrics ? proceduresCount : '',
+      });
+      setErrors(nextErrors);
+      if (Object.keys(nextErrors).length > 0) return;
       setStep(3);
     }
   };
 
   const handleSubmitDoctor = async () => {
+    if (isSuspended) {
+      setErrors({ form: 'Your account is currently suspended and cannot update profile details.' });
+      return;
+    }
     if (!termsAccepted) {
       setErrors({ terms: 'Please accept the Terms of Service and Privacy Policy.' });
+      return;
+    }
+    const optionalErrors = validateDoctorOptionalFields({
+      photoUrl,
+      coverUrl,
+      contactWebsite,
+      surgeriesCount: showMetrics ? surgeriesCount : '',
+      proceduresCount: showMetrics ? proceduresCount : '',
+    });
+    if (Object.keys(optionalErrors).length > 0) {
+      setErrors(optionalErrors);
+      setStep(2);
       return;
     }
     setSaving(true);
@@ -106,8 +134,8 @@ export function OnboardingView({
         name,
         accountType: 'doctor',
         onboardingCompleted: true,
-        photoUrl: photoUrl || undefined,
-        coverUrl: coverUrl || undefined,
+        photoUrl: photoUrl.trim(),
+        coverUrl: coverUrl.trim(),
         headline,
         currentPosition,
         currentOrganization,
@@ -120,13 +148,13 @@ export function OnboardingView({
         about,
         achievements,
         skills: parseCommaTags(skillsText, 15),
-        surgeriesCount: showMetrics && surgeriesCount ? Number(surgeriesCount) : undefined,
-        proceduresCount: showMetrics && proceduresCount ? Number(proceduresCount) : undefined,
+        surgeriesCount: showMetrics && surgeriesCount.trim() ? Number(surgeriesCount) : undefined,
+        proceduresCount: showMetrics && proceduresCount.trim() ? Number(proceduresCount) : undefined,
         location,
-        contactWebsite: contactWebsite || undefined,
+        contactWebsite: contactWebsite.trim(),
       });
     } catch (err) {
-      setErrors({ form: err instanceof Error ? err.message : 'Unable to save profile.' });
+      setErrors({ form: formatUserErrorMessage(err, 'Unable to save profile.') });
     } finally {
       setSaving(false);
     }
@@ -134,6 +162,10 @@ export function OnboardingView({
 
   const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSuspended) {
+      setErrors({ form: 'Your account is currently suspended and cannot update profile details.' });
+      return;
+    }
     const nextErrors = validateGeneralUserOnboarding({ name, age, location, linkedinUrl });
     if (!termsAccepted) {
       nextErrors.terms = 'Please accept the Terms of Service and Privacy Policy.';
@@ -146,16 +178,16 @@ export function OnboardingView({
         name,
         accountType: 'user',
         onboardingCompleted: true,
-        photoUrl: photoUrl || undefined,
-        coverUrl: coverUrl || undefined,
+        photoUrl: photoUrl.trim(),
+        coverUrl: coverUrl.trim(),
         age: age ? Number(age) : undefined,
         gender: gender || undefined,
         location,
-        linkedinUrl: linkedinUrl || undefined,
+        linkedinUrl: linkedinUrl.trim(),
         about,
       });
     } catch (err) {
-      setErrors({ form: err instanceof Error ? err.message : 'Unable to save profile.' });
+      setErrors({ form: formatUserErrorMessage(err, 'Unable to save profile.') });
     } finally {
       setSaving(false);
     }
@@ -427,11 +459,13 @@ export function OnboardingView({
                           id="doc-surgeries"
                           type="number"
                           min={0}
+                          max={500000}
                           value={surgeriesCount}
                           onChange={(e) => setSurgeriesCount(e.target.value)}
                           placeholder="e.g. 500"
                           className="w-full px-3 py-2 rounded-lg border border-[#CBD5E1] bg-white text-sm tabular-nums focus:outline-none focus:border-[#0B5ED7]"
                         />
+                        {errors.surgeriesCount && <p className="text-xs text-[#B91C1C] mt-1">{errors.surgeriesCount}</p>}
                       </div>
                       <div>
                         <label htmlFor="doc-procedures" className="block text-xs font-medium text-[#334155] mb-1">
@@ -441,11 +475,13 @@ export function OnboardingView({
                           id="doc-procedures"
                           type="number"
                           min={0}
+                          max={500000}
                           value={proceduresCount}
                           onChange={(e) => setProceduresCount(e.target.value)}
                           placeholder="e.g. 1200"
                           className="w-full px-3 py-2 rounded-lg border border-[#CBD5E1] bg-white text-sm tabular-nums focus:outline-none focus:border-[#0B5ED7]"
                         />
+                        {errors.proceduresCount && <p className="text-xs text-[#B91C1C] mt-1">{errors.proceduresCount}</p>}
                       </div>
                     </div>
                   </div>
@@ -462,6 +498,7 @@ export function OnboardingView({
                       placeholder="https://..."
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
+                    {errors.photoUrl && <p className="text-xs text-[#B91C1C] mt-1">{errors.photoUrl}</p>}
                   </div>
                   <div>
                     <label htmlFor="doc-cover" className="block text-sm font-medium text-[#0F172A] mb-1">Cover photo URL (optional)</label>
@@ -473,6 +510,7 @@ export function OnboardingView({
                       placeholder="https://..."
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
+                    {errors.coverUrl && <p className="text-xs text-[#B91C1C] mt-1">{errors.coverUrl}</p>}
                   </div>
                 </div>
                 <div>
@@ -485,6 +523,7 @@ export function OnboardingView({
                     placeholder="https://..."
                     className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                   />
+                  {errors.contactWebsite && <p className="text-xs text-[#B91C1C] mt-1">{errors.contactWebsite}</p>}
                 </div>
               </div>
             )}
@@ -551,9 +590,9 @@ export function OnboardingView({
               ) : (
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || isSuspended}
                   onClick={handleSubmitDoctor}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <Check className="w-4 h-4" aria-hidden="true" />
                   {saving ? 'Saving...' : 'Save Profile'}
@@ -666,8 +705,8 @@ export function OnboardingView({
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 cursor-pointer"
+                disabled={saving || isSuspended}
+                className="px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
                 {saving ? 'Saving...' : 'Complete Profile'}
               </button>

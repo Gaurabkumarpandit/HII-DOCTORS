@@ -3,9 +3,11 @@ import { Avatar } from './Avatar';
 
 interface NetworkViewProps {
   isSignedIn: boolean;
+  isSuspended?: boolean;
   currentUid: string | null;
   allProfiles: PublicProfile[];
   connections: ConnectionRecord[];
+  connectionsLoading?: boolean;
   suggestedProfiles: PublicProfile[];
   organizations: Organization[];
   followedOrgIds: Set<string>;
@@ -21,9 +23,11 @@ interface NetworkViewProps {
 
 export function NetworkView({
   isSignedIn,
+  isSuspended = false,
   currentUid,
   allProfiles,
   connections,
+  connectionsLoading = false,
   suggestedProfiles,
   organizations,
   followedOrgIds,
@@ -103,17 +107,19 @@ export function NetworkView({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={isSuspended}
                         onClick={() => onAcceptRequest(conn)}
-                        className="px-4 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+                        className="px-4 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
                         Accept
                       </button>
                       <button
                         type="button"
+                        disabled={isSuspended}
                         onClick={() => onRemoveConnection(conn.connectionId)}
-                        className="px-4 py-1.5 rounded-lg border border-[#CBD5E1] text-[#475569] text-sm font-medium hover:bg-[#F4F7FB] cursor-pointer"
+                        className="px-4 py-1.5 rounded-lg border border-[#CBD5E1] text-[#475569] text-sm font-medium hover:bg-[#F4F7FB] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
-                        Ignore
+                        Reject
                       </button>
                     </div>
                   </div>
@@ -167,8 +173,9 @@ export function NetworkView({
                         </button>
                         <button
                           type="button"
+                          disabled={isSuspended}
                           onClick={() => onRemoveConnection(conn.connectionId)}
-                          className="text-xs font-medium text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                          className="text-xs font-medium text-[#64748B] hover:text-[#B91C1C] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                           Remove
                         </button>
@@ -207,8 +214,9 @@ export function NetworkView({
                       </button>
                       <button
                         type="button"
+                        disabled={isSuspended}
                         onClick={() => onRemoveConnection(conn.connectionId)}
-                        className="text-xs font-medium text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                        className="text-xs font-medium text-[#64748B] hover:text-[#B91C1C] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -226,6 +234,9 @@ export function NetworkView({
         <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-4">
           People You May Know
         </h2>
+        {isSignedIn && connectionsLoading ? (
+          <p className="text-sm text-[#64748B]">Loading network suggestions...</p>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {suggestedProfiles.map((person) => (
             <div key={person.uid} className="bg-white border border-[#DCE4EE] rounded-xl p-5 flex flex-col">
@@ -248,25 +259,18 @@ export function NetworkView({
                 {person.accountType === 'doctor' ? 'Healthcare Professional' : 'General User'}
                 {person.location ? ` · ${person.location.split(',')[0]}` : ''}
               </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => (isSignedIn ? onSendRequest(person.uid) : onSignIn())}
-                  className="w-full py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors cursor-pointer"
-                >
-                  Connect
-                </button>
-                <button
-                  type="button"
-                  onClick={() => (isSignedIn ? onMessage(person.uid) : onSignIn())}
-                  className="w-full py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] transition-colors cursor-pointer"
-                >
-                  Message
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={isSignedIn && isSuspended}
+                onClick={() => (isSignedIn ? onSendRequest(person.uid) : onSignIn())}
+                className="w-full py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Connect
+              </button>
             </div>
           ))}
         </div>
+        )}
       </section>
 
       {/* Suggested Organizations */}
@@ -297,8 +301,9 @@ export function NetworkView({
                 </p>
                 <button
                   type="button"
+                  disabled={isSignedIn && (isSuspended || (org.isActive === false && !following))}
                   onClick={() => (isSignedIn ? onToggleFollowOrg(org) : onSignIn())}
-                  className={`w-full py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                  className={`w-full py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                     following
                       ? 'bg-[#EBF3FE] text-[#0B5ED7]'
                       : 'border border-[#CBD5E1] text-[#334155] hover:bg-[#F4F7FB]'

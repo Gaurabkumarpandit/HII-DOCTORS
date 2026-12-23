@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Flag, MessageSquare, Send, ThumbsUp, Trash2 } from 'lucide-react';
+import { formatUserErrorMessage } from '../firebase';
 import type { FeedPost, Organization, PostComment, PublicProfile, ReportTargetType } from '../types';
 import { formatRelativeDate } from '../utils/validation';
 import { Avatar } from './Avatar';
@@ -9,11 +10,13 @@ interface PostCardProps {
   isLiked: boolean;
   comments: PostComment[];
   isSignedIn: boolean;
+  isSuspended?: boolean;
   currentUid: string | null;
   isAdmin: boolean;
   onToggleLike: (post: FeedPost) => void;
   onLoadComments: (postId: string) => void;
   onAddComment: (post: FeedPost, content: string) => Promise<void>;
+  onDeleteComment?: (post: FeedPost, commentId: string) => void;
   onDeletePost: (postId: string) => void;
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
@@ -26,11 +29,13 @@ export function PostCard({
   isLiked,
   comments,
   isSignedIn,
+  isSuspended = false,
   currentUid,
   isAdmin,
   onToggleLike,
   onLoadComments,
   onAddComment,
+  onDeleteComment,
   onDeletePost,
   onOpenProfile,
   onOpenOrg,
@@ -40,25 +45,37 @@ export function PostCard({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [showAllComments, setShowAllComments] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const [commentError, setCommentError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const commentsLoadedRef = useRef(false);
 
-  const canDelete = Boolean(currentUid && (post.authorUid === currentUid || isAdmin));
+  const canDelete = Boolean(currentUid && !isSuspended && (post.authorUid === currentUid || isAdmin));
 
   const handleToggleComments = () => {
     const next = !commentsOpen;
     setCommentsOpen(next);
-    if (next) onLoadComments(post.postId);
+    if (next && !commentsLoadedRef.current) {
+      commentsLoadedRef.current = true;
+      onLoadComments(post.postId);
+    }
   };
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSuspended) {
+      setCommentError('Suspended accounts cannot comment.');
+      return;
+    }
     const trimmed = commentText.trim();
     if (!trimmed) return;
+    setCommentError('');
     setSubmitting(true);
     try {
       await onAddComment(post, trimmed);
       setCommentText('');
       setCommentsOpen(true);
+    } catch (err) {
+      setCommentError(formatUserErrorMessage(err, 'Unable to post comment right now.'));
     } finally {
       setSubmitting(false);
     }
@@ -166,8 +183,9 @@ export function PostCard({
         <button
           type="button"
           aria-pressed={isLiked}
+          disabled={isSuspended}
           onClick={() => onToggleLike(post)}
-          className={`flex-1 inline-flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+          className={`flex-1 inline-flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
             isLiked
               ? 'bg-[#EBF3FE] text-[#0B5ED7]'
               : 'text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A]'
@@ -189,26 +207,43 @@ export function PostCard({
 
       {commentsOpen && (
         <div className="pt-4 mt-2 border-t border-[#EEF3F8] space-y-3">
-          {visibleComments.map((c) => (
-            <div key={c.commentId} className="flex items-start gap-2.5">
-              <Avatar src={c.authorPhotoUrl} name={c.authorName} size="xs" />
-              <div className="flex-1 bg-[#F4F7FB] rounded-lg px-3 py-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenProfile(c.authorUid)}
-                    className="text-xs font-semibold text-[#0F172A] hover:text-[#0B5ED7] cursor-pointer"
-                  >
-                    {c.authorName}
-                  </button>
-                  <span className="text-[11px] text-[#64748B] tabular-nums">
-                    {formatRelativeDate(c.createdAt)}
-                  </span>
+          {visibleComments.map((c) => {
+            const canDeleteComment = Boolean(
+              onDeleteComment && currentUid && !isSuspended && (c.authorUid === currentUid || isAdmin)
+            );
+            return (
+              <div key={c.commentId} className="flex items-start gap-2.5">
+                <Avatar src={c.authorPhotoUrl} name={c.authorName} size="xs" />
+                <div className="flex-1 bg-[#F4F7FB] rounded-lg px-3 py-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(c.authorUid)}
+                      className="text-xs font-semibold text-[#0F172A] hover:text-[#0B5ED7] cursor-pointer"
+                    >
+                      {c.authorName}
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-[#64748B] tabular-nums">
+                        {formatRelativeDate(c.createdAt)}
+                      </span>
+                      {canDeleteComment && (
+                        <button
+                          type="button"
+                          aria-label={`Delete comment by ${c.authorName}`}
+                          onClick={() => onDeleteComment!(post, c.commentId)}
+                          className="text-[#64748B] hover:text-[#B91C1C] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-sm text-[#334155] mt-0.5 leading-snug">{c.content}</p>
                 </div>
-                <p className="text-sm text-[#334155] mt-0.5 leading-snug">{c.content}</p>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {comments.length > 2 && !showAllComments && (
             <button
               type="button"
@@ -218,27 +253,40 @@ export function PostCard({
               View all {comments.length} comments
             </button>
           )}
-          <form onSubmit={handleCommentSubmit} className="flex items-center gap-2 pt-1">
-            <label htmlFor={`comment-${post.postId}`} className="sr-only">
-              Write a comment on {post.authorName}’s post
-            </label>
-            <input
-              id={`comment-${post.postId}`}
-              type="text"
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder={isSignedIn ? 'Add a comment...' : 'Sign in to add a comment...'}
-              disabled={!isSignedIn || submitting}
-              className="flex-1 px-3 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] disabled:bg-[#F4F7FB]"
-            />
-            <button
-              type="submit"
-              aria-label="Send comment"
-              disabled={!isSignedIn || submitting || !commentText.trim()}
-              className="p-2 rounded-lg bg-[#0B5ED7] text-white hover:bg-[#084298] disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              <Send className="w-4 h-4" aria-hidden="true" />
-            </button>
+          <form onSubmit={handleCommentSubmit} className="space-y-1.5 pt-1">
+            <div className="flex items-center gap-2">
+              <label htmlFor={`comment-${post.postId}`} className="sr-only">
+                Write a comment on {post.authorName}’s post
+              </label>
+              <input
+                id={`comment-${post.postId}`}
+                type="text"
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder={
+                  isSuspended
+                    ? 'Commenting is disabled for suspended accounts'
+                    : isSignedIn
+                    ? 'Add a comment...'
+                    : 'Sign in to add a comment...'
+                }
+                disabled={!isSignedIn || isSuspended || submitting}
+                className="flex-1 px-3 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] disabled:bg-[#F4F7FB]"
+              />
+              <button
+                type="submit"
+                aria-label="Send comment"
+                disabled={!isSignedIn || isSuspended || submitting || !commentText.trim()}
+                className="p-2 rounded-lg bg-[#0B5ED7] text-white hover:bg-[#084298] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <Send className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            {commentError && (
+              <p role="alert" className="text-xs text-[#B91C1C]">
+                {commentError}
+              </p>
+            )}
           </form>
         </div>
       )}
@@ -250,6 +298,7 @@ interface FeedViewProps {
   profile: PublicProfile | null;
   isSignedIn: boolean;
   isAdmin: boolean;
+  isSuspended?: boolean;
   posts: FeedPost[];
   likedPostIds: Set<string>;
   commentsByPost: Record<string, PostComment[]>;
@@ -260,17 +309,21 @@ interface FeedViewProps {
   hashtagFilter: string;
   unreadNotifications: number;
   connectionsCount: number;
+  connectionsLoading?: boolean;
   loading: boolean;
+  hasMorePosts?: boolean;
+  loadingMorePosts?: boolean;
+  onLoadMorePosts?: () => void;
   onSetHashtagFilter: (tag: string) => void;
   onCreatePost: (content: string) => Promise<void>;
   onToggleLike: (post: FeedPost) => void;
   onLoadComments: (postId: string) => void;
   onAddComment: (post: FeedPost, content: string) => Promise<void>;
+  onDeleteComment?: (post: FeedPost, commentId: string) => void;
   onDeletePost: (postId: string) => void;
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
   onConnect: (uid: string) => void;
-  onMessage: (uid: string) => void;
   onToggleFollowOrg: (org: Organization) => void;
   onNavigate: (view: 'profile' | 'network' | 'messages' | 'notifications' | 'organizations' | 'settings') => void;
   onSignIn: () => void;
@@ -281,6 +334,7 @@ export function FeedView({
   profile,
   isSignedIn,
   isAdmin,
+  isSuspended = false,
   posts,
   likedPostIds,
   commentsByPost,
@@ -291,17 +345,21 @@ export function FeedView({
   hashtagFilter,
   unreadNotifications,
   connectionsCount,
+  connectionsLoading = false,
   loading,
+  hasMorePosts = false,
+  loadingMorePosts = false,
+  onLoadMorePosts,
   onSetHashtagFilter,
   onCreatePost,
   onToggleLike,
   onLoadComments,
   onAddComment,
+  onDeleteComment,
   onDeletePost,
   onOpenProfile,
   onOpenOrg,
   onConnect,
-  onMessage,
   onToggleFollowOrg,
   onNavigate,
   onSignIn,
@@ -317,6 +375,10 @@ export function FeedView({
       onSignIn();
       return;
     }
+    if (isSuspended) {
+      setPostError('Posting is disabled while your account is suspended.');
+      return;
+    }
     const trimmed = composerText.trim();
     if (!trimmed) {
       setPostError('Write something to share with your network.');
@@ -328,7 +390,7 @@ export function FeedView({
       await onCreatePost(trimmed);
       setComposerText('');
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : 'Unable to publish update.');
+      setPostError(formatUserErrorMessage(err, 'Unable to publish update.'));
     } finally {
       setPosting(false);
     }
@@ -444,8 +506,13 @@ export function FeedView({
               rows={3}
               value={composerText}
               onChange={(e) => setComposerText(e.target.value)}
-              placeholder="What do you want to talk about? Add #hashtags..."
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] resize-y"
+              disabled={isSuspended}
+              placeholder={
+                isSuspended
+                  ? 'Posting is disabled while your account is suspended.'
+                  : 'What do you want to talk about? Add #hashtags...'
+              }
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] resize-y disabled:bg-[#F4F7FB]"
             />
             {postError && (
               <p role="alert" className="text-xs text-[#B91C1C] mt-2">
@@ -458,7 +525,7 @@ export function FeedView({
               </p>
               <button
                 type="submit"
-                disabled={posting}
+                disabled={posting || isSuspended}
                 className="px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 transition-colors cursor-pointer shrink-0"
               >
                 {posting ? 'Publishing...' : 'Post'}
@@ -528,25 +595,41 @@ export function FeedView({
               )}
             </div>
           ) : (
-            posts.map((post) => (
-              <PostCard
-                key={post.postId}
-                post={post}
-                isLiked={likedPostIds.has(post.postId)}
-                comments={commentsByPost[post.postId] ?? []}
-                isSignedIn={isSignedIn}
-                currentUid={profile?.uid ?? null}
-                isAdmin={isAdmin}
-                onToggleLike={onToggleLike}
-                onLoadComments={onLoadComments}
-                onAddComment={onAddComment}
-                onDeletePost={onDeletePost}
-                onOpenProfile={onOpenProfile}
-                onOpenOrg={onOpenOrg}
-                onHashtagClick={onSetHashtagFilter}
-                onReport={onReport}
-              />
-            ))
+            <>
+              {posts.map((post) => (
+                <PostCard
+                  key={post.postId}
+                  post={post}
+                  isLiked={likedPostIds.has(post.postId)}
+                  comments={commentsByPost[post.postId] ?? []}
+                  isSignedIn={isSignedIn}
+                  isSuspended={isSuspended}
+                  currentUid={profile?.uid ?? null}
+                  isAdmin={isAdmin}
+                  onToggleLike={onToggleLike}
+                  onLoadComments={onLoadComments}
+                  onAddComment={onAddComment}
+                  onDeleteComment={onDeleteComment}
+                  onDeletePost={onDeletePost}
+                  onOpenProfile={onOpenProfile}
+                  onOpenOrg={onOpenOrg}
+                  onHashtagClick={onSetHashtagFilter}
+                  onReport={onReport}
+                />
+              ))}
+              {hasMorePosts && onLoadMorePosts && (
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    disabled={loadingMorePosts}
+                    onClick={onLoadMorePosts}
+                    className="px-5 py-2 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMorePosts ? 'Loading posts...' : 'Load more posts'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
 
@@ -557,7 +640,9 @@ export function FeedView({
             <h2 className="font-display text-sm font-semibold text-[#0F172A] mb-4">
               Build Your Network
             </h2>
-            {suggestedProfiles.length === 0 ? (
+            {isSignedIn && connectionsLoading ? (
+              <p className="text-xs text-[#64748B]">Loading suggestions...</p>
+            ) : suggestedProfiles.length === 0 ? (
               <p className="text-xs text-[#64748B]">No new suggestions right now.</p>
             ) : (
               <div className="space-y-4">
@@ -581,22 +666,14 @@ export function FeedView({
                       <p className="text-xs text-[#64748B] truncate mb-2">
                         {person.specialty || person.location || 'Healthcare Network'}
                       </p>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
-                          className="px-2.5 py-1 rounded-md border border-[#0B5ED7] text-[#0B5ED7] text-xs font-medium hover:bg-[#EBF3FE] transition-colors cursor-pointer"
-                        >
-                          Connect
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => (isSignedIn ? onMessage(person.uid) : onSignIn())}
-                          className="px-2.5 py-1 rounded-md bg-[#0B5ED7] text-white text-xs font-medium hover:bg-[#084298] transition-colors cursor-pointer"
-                        >
-                          Message
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={isSuspended}
+                        onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
+                        className="px-3 py-1 rounded-md border border-[#0B5ED7] text-[#0B5ED7] text-xs font-medium hover:bg-[#EBF3FE] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        Connect
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -628,8 +705,9 @@ export function FeedView({
                       </p>
                       <button
                         type="button"
+                        disabled={isSuspended || (!following && !org.isActive)}
                         onClick={() => (isSignedIn ? onToggleFollowOrg(org) : onSignIn())}
-                        className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                        className={`px-3 py-1 rounded-md text-xs font-medium disabled:opacity-50 transition-colors cursor-pointer ${
                           following
                             ? 'bg-[#EBF3FE] text-[#0B5ED7]'
                             : 'border border-[#CBD5E1] text-[#334155] hover:bg-[#F4F7FB]'

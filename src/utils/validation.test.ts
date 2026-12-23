@@ -6,12 +6,17 @@ import {
   filterOrganizations,
   filterPeople,
   getConnectionId,
+  getFollowId,
+  isEmailAddress,
+  isSafeApplicationLink,
+  isSafeExternalUrl,
   isSafeMediaUrl,
   isValidIdString,
   parseCommaTags,
   rankSuggestedProfiles,
   sanitizePlainText,
   showsClinicalMetricsForSpecialty,
+  validateDoctorOptionalFields,
   validateDoctorStep1,
   validateGeneralUserOnboarding,
   validateJobInput,
@@ -48,9 +53,58 @@ test('getConnectionId is symmetric and deterministic', () => {
 
 test('isSafeMediaUrl permits https and generated asset paths only', () => {
   assert.equal(isSafeMediaUrl('https://example.com/photo.jpg'), true);
-  assert.equal(isSafeMediaUrl('/src/assets/images/avatar_dr_asha_1797706803574.jpg'), true);
+  assert.equal(isSafeMediaUrl('/src/assets/images/avatar_dr_asha_1797706803574.webp'), true);
+  assert.equal(isSafeMediaUrl('http://example.com/photo.jpg'), false);
   assert.equal(isSafeMediaUrl('javascript:alert(1)'), false);
   assert.equal(isSafeMediaUrl('data:image/png;base64,AAAA'), false);
+});
+
+test('isSafeExternalUrl enforces https only and aligns with firestore rules', () => {
+  assert.equal(isSafeExternalUrl(''), true);
+  assert.equal(isSafeExternalUrl('https://hospital.example.org/care'), true);
+  assert.equal(isSafeExternalUrl('http://hospital.example.org/care'), false);
+  assert.equal(isSafeExternalUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeExternalUrl(`https://example.org/${'a'.repeat(300)}`), false);
+});
+
+test('isEmailAddress and isSafeApplicationLink validate job contact links strictly', () => {
+  assert.equal(isEmailAddress('careers@sunrisehospital.org'), true);
+  assert.equal(isEmailAddress('not-an-email@'), false);
+  assert.equal(isEmailAddress('a b@example.com'), false);
+  assert.equal(isSafeApplicationLink('https://sunrisehospital.org/jobs'), true);
+  assert.equal(isSafeApplicationLink('hr@sunrisehospital.org'), true);
+  assert.equal(isSafeApplicationLink('http://sunrisehospital.org/jobs'), false);
+  assert.equal(isSafeApplicationLink('mailto:hr@sunrisehospital.org'), false);
+});
+
+test('getFollowId returns canonical follower_targetType_targetId format', () => {
+  assert.equal(getFollowId('uid_1', 'org', 'org_9'), 'uid_1_org_org_9');
+  assert.equal(getFollowId('uid_1', 'user', 'uid_2'), 'uid_1_user_uid_2');
+});
+
+test('validateDoctorOptionalFields checks https URLs and clinical metric bounds', () => {
+  assert.deepEqual(
+    validateDoctorOptionalFields({
+      photoUrl: 'https://example.com/a.webp',
+      coverUrl: '',
+      contactWebsite: 'https://example.com',
+      surgeriesCount: '120',
+      proceduresCount: '450',
+    }),
+    {}
+  );
+  const errs = validateDoctorOptionalFields({
+    photoUrl: 'http://example.com/a.jpg',
+    coverUrl: 'javascript:alert(1)',
+    contactWebsite: 'http://example.com',
+    surgeriesCount: '-5',
+    proceduresCount: '999999',
+  });
+  assert.ok(errs.photoUrl);
+  assert.ok(errs.coverUrl);
+  assert.ok(errs.contactWebsite);
+  assert.ok(errs.surgeriesCount);
+  assert.ok(errs.proceduresCount);
 });
 
 test('isValidIdString blocks path traversal and oversized IDs', () => {

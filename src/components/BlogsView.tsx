@@ -227,9 +227,8 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
             <div className="mt-6 rounded-xl bg-[#F4F7FB] border border-[#DCE4EE] px-4 py-3.5 flex items-start gap-3">
               <Info className="w-4 h-4 text-[#0B5ED7] shrink-0 mt-0.5" />
               <p className="text-xs leading-relaxed text-[#475569]">
-                Editorial notice: Published solely in the HIIDOCTORS Blogs library for informational
-                and search education. It does not appear in the user-controlled Feed and is not
-                medical advice.
+                Editorial notice: Published in the HIIDOCTORS Blogs library for informational and
+                educational reading. This article is not medical advice.
               </p>
             </div>
 
@@ -270,7 +269,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               </p>
 
               <p className="mt-4 text-xs text-[#64748B]">
-                Related keywords:{' '}
+                Related topics:{' '}
                 <span className="text-[#475569]">
                   {[selectedBlog.primaryKeyword, ...selectedBlog.secondaryKeywords].join(', ')}
                 </span>
@@ -329,19 +328,20 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
                 About HIIDOCTORS Blogs
               </h2>
               <p className="text-xs leading-relaxed text-[#475569]">
-                Our dedicated library houses{' '}
+                Explore{' '}
                 <span className="font-semibold text-[#0F172A] tabular-nums">
                   {SEO_BLOG_POSTS.length}
                 </span>{' '}
-                keyword-researched guides across 10 healthcare disciplines. Community updates in the{' '}
+                practical guides across 10 healthcare disciplines, written for clinicians, hospital
+                leaders, and health-focused readers. You can also join discussions in the{' '}
                 <button
                   type="button"
                   onClick={() => onNavigate('feed')}
                   className="text-[#0B5ED7] hover:underline font-medium cursor-pointer"
                 >
                   Feed
-                </button>{' '}
-                remain completely user-controlled.
+                </button>
+                .
               </p>
             </div>
           </aside>
@@ -387,12 +387,12 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               Healthcare Blogs &amp; Career Guides
             </h1>
             <p className="mt-2.5 text-sm sm:text-base leading-relaxed text-[#475569]">
-              Browse{' '}
+              Explore{' '}
               <span className="font-semibold text-[#0F172A] tabular-nums">
                 {SEO_BLOG_POSTS.length}
               </span>{' '}
-              keyword-optimized guides spanning medical networking, hiring, hospital leadership,
-              clinical education, and health literacy. Separate from the user-controlled Feed.
+              practical guides covering medical networking, hiring, hospital leadership, clinical
+              education, and health literacy.
             </p>
           </div>
           <div className="text-sm text-[#64748B] tabular-nums shrink-0">
@@ -419,7 +419,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search titles, keywords, or specialties..."
+              placeholder="Search titles, topics, or specialties..."
               aria-label="Search blog posts"
               className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0B5ED7] focus:ring-2 focus:ring-[#0B5ED7]/15"
             />

@@ -18,7 +18,20 @@ interface AdminDashboardViewProps {
   settings: PlatformSettings;
   adminRole?: AdminRole | null;
   canManagePlatform?: boolean;
+  hasMoreProfiles?: boolean;
+  loadingMoreProfiles?: boolean;
+  onLoadMoreProfiles?: () => void;
+  hasMoreOrgs?: boolean;
+  loadingMoreOrgs?: boolean;
+  onLoadMoreOrgs?: () => void;
+  hasMorePosts?: boolean;
+  loadingMorePosts?: boolean;
+  onLoadMorePosts?: () => void;
+  hasMoreReports?: boolean;
+  loadingMoreReports?: boolean;
+  onLoadMoreReports?: () => void;
   onToggleUserActive: (uid: string, nextActive: boolean) => void;
+  onToggleOrgActive?: (orgId: string, nextActive: boolean) => void;
   onDeletePost: (postId: string) => void;
   onDeleteOrg: (orgId: string) => void;
   onResolveReport: (reportId: string, status: ReportStatus) => void;
@@ -35,7 +48,20 @@ export function AdminDashboardView({
   settings,
   adminRole = 'admin',
   canManagePlatform = true,
+  hasMoreProfiles = false,
+  loadingMoreProfiles = false,
+  onLoadMoreProfiles,
+  hasMoreOrgs = false,
+  loadingMoreOrgs = false,
+  onLoadMoreOrgs,
+  hasMorePosts = false,
+  loadingMorePosts = false,
+  onLoadMorePosts,
+  hasMoreReports = false,
+  loadingMoreReports = false,
+  onLoadMoreReports,
   onToggleUserActive,
+  onToggleOrgActive,
   onDeletePost,
   onDeleteOrg,
   onResolveReport,
@@ -198,51 +224,92 @@ export function AdminDashboardView({
                   </tbody>
                 </table>
               </div>
+              {hasMoreProfiles && onLoadMoreProfiles && (
+                <div className="p-3 border-t border-[#EEF3F8] text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMoreProfiles}
+                    onClick={onLoadMoreProfiles}
+                    className="px-4 py-1.5 rounded-lg border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMoreProfiles ? 'Loading...' : 'Load more users'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           {section === 'orgs' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-[#F4F7FB] border-b border-[#DCE4EE] text-xs font-medium text-[#475569]">
-                  <tr>
-                    <th className="px-4 py-3">Organization</th>
-                    <th className="px-4 py-3">Industry</th>
-                    <th className="px-4 py-3">Location</th>
-                    <th className="px-4 py-3 text-right">Followers</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EEF3F8]">
-                  {organizations.map((o) => (
-                    <tr key={o.orgId} className="hover:bg-[#F8FAFC]">
-                      <td className="px-4 py-3 font-medium text-[#0F172A]">
-                        <button
-                          type="button"
-                          onClick={() => onOpenOrg(o.orgId)}
-                          className="hover:text-[#0B5ED7] cursor-pointer"
-                        >
-                          {o.name}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3 text-[#475569]">{o.industry}</td>
-                      <td className="px-4 py-3 text-[#64748B]">{o.location}</td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#334155]">
-                        {o.followersCount.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteOrg(o.orgId)}
-                          className="text-xs font-medium text-[#B91C1C] hover:underline cursor-pointer"
-                        >
-                          Delete
-                        </button>
-                      </td>
+            <div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-[#F4F7FB] border-b border-[#DCE4EE] text-xs font-medium text-[#475569]">
+                    <tr>
+                      <th className="px-4 py-3">Organization</th>
+                      <th className="px-4 py-3">Industry</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Followers</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF3F8]">
+                    {organizations.map((o) => (
+                      <tr key={o.orgId} className="hover:bg-[#F8FAFC]">
+                        <td className="px-4 py-3 font-medium text-[#0F172A]">
+                          <button
+                            type="button"
+                            onClick={() => onOpenOrg(o.orgId)}
+                            className="hover:text-[#0B5ED7] cursor-pointer"
+                          >
+                            {o.name}
+                          </button>
+                        </td>
+                        <td className="px-4 py-3 text-[#475569]">{o.industry}</td>
+                        <td className="px-4 py-3">
+                          <span className={o.isActive ? 'text-[#166534] font-medium' : 'text-[#B91C1C] font-medium'}>
+                            {o.isActive ? 'Active' : 'Suspended'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-[#334155]">
+                          {o.followersCount.toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-3">
+                          {onToggleOrgActive && (
+                            <button
+                              type="button"
+                              disabled={o.isSeed}
+                              onClick={() => onToggleOrgActive(o.orgId, !o.isActive)}
+                              className="text-xs font-medium text-[#0B5ED7] hover:underline disabled:opacity-40 cursor-pointer"
+                            >
+                              {o.isActive ? 'Suspend' : 'Reactivate'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={o.isSeed}
+                            onClick={() => onDeleteOrg(o.orgId)}
+                            className="text-xs font-medium text-[#B91C1C] hover:underline disabled:opacity-40 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {hasMoreOrgs && onLoadMoreOrgs && (
+                <div className="p-3 border-t border-[#EEF3F8] text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMoreOrgs}
+                    onClick={onLoadMoreOrgs}
+                    className="px-4 py-1.5 rounded-lg border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMoreOrgs ? 'Loading...' : 'Load more organizations'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -256,13 +323,26 @@ export function AdminDashboardView({
                   </div>
                   <button
                     type="button"
+                    disabled={p.isSeed}
                     onClick={() => onDeletePost(p.postId)}
-                    className="text-xs font-medium text-[#B91C1C] hover:underline shrink-0 cursor-pointer"
+                    className="text-xs font-medium text-[#B91C1C] hover:underline disabled:opacity-40 shrink-0 cursor-pointer"
                   >
                     Remove
                   </button>
                 </div>
               ))}
+              {hasMorePosts && onLoadMorePosts && (
+                <div className="p-3 text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMorePosts}
+                    onClick={onLoadMorePosts}
+                    className="px-4 py-1.5 rounded-lg border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMorePosts ? 'Loading...' : 'Load more posts'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -300,6 +380,18 @@ export function AdminDashboardView({
                     )}
                   </div>
                 ))
+              )}
+              {hasMoreReports && onLoadMoreReports && (
+                <div className="p-3 text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMoreReports}
+                    onClick={onLoadMoreReports}
+                    className="px-4 py-1.5 rounded-lg border border-[#CBD5E1] text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMoreReports ? 'Loading...' : 'Load more reports'}
+                  </button>
+                </div>
               )}
             </div>
           )}

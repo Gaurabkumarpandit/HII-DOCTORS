@@ -65,9 +65,30 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/organizations/$(orgId)/admins/$(request.auth.uid));
     }
 
+    function isOrgOwner(orgId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isOrgActive(orgId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.isActive == true;
+    }
+
     function isAccountActive() {
       return !exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) ||
         get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function matchesProfileName(candidateName) {
+      return !exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) ||
+        candidateName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name;
+    }
+
+    function isAcceptedConnectionPair(pairId) {
+      return exists(/databases/$(database)/documents/connections/$(pairId)) &&
+        get(/databases/$(database)/documents/connections/$(pairId)).data.status == 'accepted';
     }
 
     function isOptionalString(data, key, maxLen) {
@@ -78,12 +99,71 @@ service cloud.firestore {
       return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
+    function isStringItemAt(listVal, idx, maxItemLen) {
+      return listVal.size() <= idx || (listVal[idx] is string && listVal[idx].size() <= maxItemLen);
+    }
+
+    function isAllStringsUpTo10(listVal, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= 10 &&
+        isStringItemAt(listVal, 0, maxItemLen) &&
+        isStringItemAt(listVal, 1, maxItemLen) &&
+        isStringItemAt(listVal, 2, maxItemLen) &&
+        isStringItemAt(listVal, 3, maxItemLen) &&
+        isStringItemAt(listVal, 4, maxItemLen) &&
+        isStringItemAt(listVal, 5, maxItemLen) &&
+        isStringItemAt(listVal, 6, maxItemLen) &&
+        isStringItemAt(listVal, 7, maxItemLen) &&
+        isStringItemAt(listVal, 8, maxItemLen) &&
+        isStringItemAt(listVal, 9, maxItemLen);
+    }
+
+    function isAllStringsUpTo15(listVal, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= 15 &&
+        isStringItemAt(listVal, 0, maxItemLen) &&
+        isStringItemAt(listVal, 1, maxItemLen) &&
+        isStringItemAt(listVal, 2, maxItemLen) &&
+        isStringItemAt(listVal, 3, maxItemLen) &&
+        isStringItemAt(listVal, 4, maxItemLen) &&
+        isStringItemAt(listVal, 5, maxItemLen) &&
+        isStringItemAt(listVal, 6, maxItemLen) &&
+        isStringItemAt(listVal, 7, maxItemLen) &&
+        isStringItemAt(listVal, 8, maxItemLen) &&
+        isStringItemAt(listVal, 9, maxItemLen) &&
+        isStringItemAt(listVal, 10, maxItemLen) &&
+        isStringItemAt(listVal, 11, maxItemLen) &&
+        isStringItemAt(listVal, 12, maxItemLen) &&
+        isStringItemAt(listVal, 13, maxItemLen) &&
+        isStringItemAt(listVal, 14, maxItemLen);
+    }
+
     function isOptionalStringList(data, key, maxItems) {
       return !(key in data) || (
-        data[key] is list &&
-        data[key].size() <= maxItems &&
-        (data[key].size() == 0 || data[key][0] is string)
+        maxItems <= 10
+          ? isAllStringsUpTo10(data[key], 120)
+          : isAllStringsUpTo15(data[key], 120)
       );
+    }
+
+    function isValidPostHashtags(data) {
+      return !('hashtags' in data) || isAllStringsUpTo10(data.hashtags, 40);
+    }
+
+    function isValidAdminStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= maxItems &&
+        isStringItemAt(listVal, 0, maxItemLen) &&
+        isStringItemAt(listVal, 1, maxItemLen) &&
+        isStringItemAt(listVal, 2, maxItemLen) &&
+        isStringItemAt(listVal, 3, maxItemLen) &&
+        isStringItemAt(listVal, 4, maxItemLen) &&
+        isStringItemAt(listVal, 5, maxItemLen) &&
+        isStringItemAt(listVal, 6, maxItemLen) &&
+        isStringItemAt(listVal, 7, maxItemLen) &&
+        isStringItemAt(listVal, 8, maxItemLen) &&
+        isStringItemAt(listVal, 9, maxItemLen) &&
+        (listVal.size() == 0 || isStringItemAt(listVal, listVal.size() - 1, maxItemLen));
     }
 
     function isSafeUrl(data, key, maxLen) {
@@ -105,7 +185,7 @@ service cloud.firestore {
         (
           data[key].size() == 0 ||
           data[key].matches('^https://.*') ||
-          data[key].matches('^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$')
+          data[key].matches('^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$')
         )
       );
     }
@@ -239,7 +319,7 @@ service cloud.firestore {
           'postId', 'authorUid', 'authorName', 'authorHeadline',
           'authorPhotoUrl', 'authorAccountType', 'orgId', 'orgName',
           'content', 'imageUrl', 'hashtags', 'likesCount', 'commentsCount',
-          'isPublic', 'isActive', 'createdAt', 'updatedAt'
+          'lastCommentId', 'isPublic', 'isActive', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.postId) &&
         isValidId(data.authorUid) &&
@@ -251,9 +331,10 @@ service cloud.firestore {
         isOptionalString(data, 'orgName', 140) &&
         data.content is string && data.content.size() >= 1 && data.content.size() <= 3000 &&
         isSafeUrl(data, 'imageUrl', 500) &&
-        isOptionalStringList(data, 'hashtags', 10) &&
+        isValidPostHashtags(data) &&
         data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 10000000 &&
         data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 10000000 &&
+        isOptionalString(data, 'lastCommentId', 128) &&
         data.isPublic is bool &&
         data.isActive is bool &&
         data.createdAt is timestamp &&
@@ -428,12 +509,59 @@ service cloud.firestore {
     function isValidPlatformSettings(data) {
       return data.keys().hasAll(['specialties', 'industries', 'updatedByUid', 'updatedAt']) &&
         data.keys().hasOnly(['specialties', 'industries', 'updatedByUid', 'updatedAt']) &&
-        data.specialties is list && data.specialties.size() <= 50 &&
-        (data.specialties.size() == 0 || data.specialties[0] is string) &&
-        data.industries is list && data.industries.size() <= 30 &&
-        (data.industries.size() == 0 || data.industries[0] is string) &&
+        isValidAdminStringList(data.specialties, 50, 80) &&
+        isValidAdminStringList(data.industries, 30, 80) &&
         isValidId(data.updatedByUid) &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationTarget(data) {
+      return (
+        (data.type == 'post_like' &&
+          data.referenceType == 'post' &&
+          exists(/databases/$(database)/documents/posts/$(data.referenceId)/likes/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/posts/$(data.referenceId)).data.authorUid == data.recipientUid) ||
+        (data.type == 'post_comment' &&
+          data.referenceType == 'post' &&
+          exists(/databases/$(database)/documents/posts/$(data.referenceId)) &&
+          get(/databases/$(database)/documents/posts/$(data.referenceId)).data.authorUid == data.recipientUid) ||
+        (data.type == 'connection_request' &&
+          data.referenceType == 'network' &&
+          exists(/databases/$(database)/documents/connections/$(data.referenceId)) &&
+          get(/databases/$(database)/documents/connections/$(data.referenceId)).data.requesterUid == request.auth.uid &&
+          get(/databases/$(database)/documents/connections/$(data.referenceId)).data.addresseeUid == data.recipientUid) ||
+        (data.type == 'connection_accept' &&
+          data.referenceType == 'network' &&
+          exists(/databases/$(database)/documents/connections/$(data.referenceId)) &&
+          get(/databases/$(database)/documents/connections/$(data.referenceId)).data.addresseeUid == request.auth.uid &&
+          get(/databases/$(database)/documents/connections/$(data.referenceId)).data.requesterUid == data.recipientUid &&
+          get(/databases/$(database)/documents/connections/$(data.referenceId)).data.status == 'accepted') ||
+        (data.type == 'message' &&
+          data.referenceType == 'messages' &&
+          exists(/databases/$(database)/documents/conversations/$(data.referenceId)) &&
+          isAcceptedConnectionPair(data.referenceId) &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(data.referenceId)).data.participantUids &&
+          data.recipientUid in get(/databases/$(database)/documents/conversations/$(data.referenceId)).data.participantUids) ||
+        (data.type == 'org_follow' &&
+          data.referenceType == 'org' &&
+          exists(/databases/$(database)/documents/organizations/$(data.referenceId)/followers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/organizations/$(data.referenceId)).data.ownerUid == data.recipientUid) ||
+        (data.type == 'job_posted' &&
+          data.referenceType == 'job' &&
+          exists(/databases/$(database)/documents/jobs/$(data.referenceId)) &&
+          (isOrgAdmin(get(/databases/$(database)/documents/jobs/$(data.referenceId)).data.orgId) || isAdmin()))
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Group Rules (Strictly scoped to owner/authorized roles)
+    // ------------------------------------------------------------------
+    match /{path=**}/likes/{likerUid} {
+      allow list: if isSignedIn() && (existing().likerUid == request.auth.uid || isAdmin());
+    }
+
+    match /{path=**}/comments/{commentId} {
+      allow list: if isSignedIn() && (existing().authorUid == request.auth.uid || isModeratorOrAdmin());
     }
 
     // ------------------------------------------------------------------
@@ -536,7 +664,9 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /organizations/{orgId} {
       allow get: if isValidId(orgId) && (existing().isPublic == true || isOrgAdmin(orgId) || isAdmin());
-      allow list: if existing().isPublic == true || isAdmin();
+      allow list: if existing().isPublic == true ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        isAdmin();
       allow create: if isVerifiedUser() &&
         isAccountActive() &&
         isValidId(orgId) &&
@@ -559,6 +689,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             isAccountActive() &&
+            isOrgActive(orgId) &&
             isOrgAdmin(orgId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'industry', 'description', 'location', 'website',
@@ -569,14 +700,17 @@ service cloud.firestore {
             isAccountActive() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
             (
-              (incoming().followersCount == existing().followersCount + 1 &&
+              (isOrgActive(orgId) &&
+                incoming().followersCount == existing().followersCount + 1 &&
+                !exists(/databases/$(database)/documents/organizations/$(orgId)/followers/$(request.auth.uid)) &&
                 existsAfter(/databases/$(database)/documents/organizations/$(orgId)/followers/$(request.auth.uid))) ||
               (incoming().followersCount == existing().followersCount - 1 &&
+                exists(/databases/$(database)/documents/organizations/$(orgId)/followers/$(request.auth.uid)) &&
                 !existsAfter(/databases/$(database)/documents/organizations/$(orgId)/followers/$(request.auth.uid)))
             )
           )
         );
-      allow delete: if isValidId(orgId) && ((isOrgAdmin(orgId) && isAccountActive()) || isAdmin());
+      allow delete: if isValidId(orgId) && ((isOrgOwner(orgId) && isAccountActive()) || isAdmin());
 
       match /admins/{memberUid} {
         allow get: if isValidId(orgId) && isValidId(memberUid) && isSignedIn() &&
@@ -594,7 +728,7 @@ service cloud.firestore {
           (
             (isAccountActive() && incoming().role == 'owner' && memberUid == request.auth.uid &&
               getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid) ||
-            (isAccountActive() && isOrgAdmin(orgId) && incoming().role == 'admin') ||
+            (isAccountActive() && isOrgActive(orgId) && isOrgAdmin(orgId) && incoming().role == 'admin') ||
             isAdmin()
           );
         allow update: if isVerifiedUser() &&
@@ -639,9 +773,10 @@ service cloud.firestore {
           incoming().followerUid == followerUid &&
           incoming().followerUid == request.auth.uid &&
           incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/organizations/$(orgId));
+          isOrgActive(orgId);
         allow update: if false;
-        allow delete: if isValidId(orgId) && isValidId(followerUid) && (isOwner(followerUid) || isAdmin());
+        allow delete: if isValidId(orgId) && isValidId(followerUid) &&
+          ((isOwner(followerUid) && isAccountActive()) || isAdmin());
       }
     }
 
@@ -650,7 +785,9 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /posts/{postId} {
       allow get: if isValidId(postId) && (existing().isPublic == true || isOwner(existing().authorUid) || isModeratorOrAdmin());
-      allow list: if existing().isPublic == true || isModeratorOrAdmin();
+      allow list: if existing().isPublic == true ||
+        (isSignedIn() && existing().authorUid == request.auth.uid) ||
+        isModeratorOrAdmin();
       allow create: if isVerifiedUser() &&
         isAccountActive() &&
         isValidId(postId) &&
@@ -663,8 +800,13 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          incoming().authorAccountType != 'org' ||
-          (('orgId' in incoming()) && isValidId(incoming().orgId) && isOrgAdmin(incoming().orgId))
+          (incoming().authorAccountType != 'org' && matchesProfileName(incoming().authorName)) ||
+          (incoming().authorAccountType == 'org' &&
+            ('orgId' in incoming()) &&
+            isValidId(incoming().orgId) &&
+            isOrgActive(incoming().orgId) &&
+            isOrgAdmin(incoming().orgId) &&
+            incoming().authorName == get(/databases/$(database)/documents/organizations/$(incoming().orgId)).data.name)
         );
       allow update: if isVerifiedUser() &&
         isValidId(postId) &&
@@ -682,19 +824,33 @@ service cloud.firestore {
           ) ||
           (
             isAccountActive() &&
+            existing().isActive == true &&
+            (existing().isPublic == true || isOwner(existing().authorUid)) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
             (
               (incoming().likesCount == existing().likesCount + 1 &&
+                !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)) &&
                 existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))) ||
               (incoming().likesCount == existing().likesCount - 1 &&
+                exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)) &&
                 !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
             )
           ) ||
           (
             isAccountActive() &&
-            existing().isPublic == true &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
-            incoming().commentsCount == existing().commentsCount + 1
+            existing().isActive == true &&
+            (existing().isPublic == true || isOwner(existing().authorUid)) &&
+            ('lastCommentId' in incoming()) &&
+            isValidId(incoming().lastCommentId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt']) &&
+            (
+              (incoming().commentsCount == existing().commentsCount + 1 &&
+                !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId)) &&
+                existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))) ||
+              (incoming().commentsCount == existing().commentsCount - 1 &&
+                exists(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId)) &&
+                !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId)))
+            )
           )
         );
       allow delete: if isValidId(postId) &&
@@ -715,14 +871,26 @@ service cloud.firestore {
           incoming().likerUid == likerUid &&
           incoming().likerUid == request.auth.uid &&
           incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/posts/$(postId));
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.isActive == true &&
+          (get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true ||
+            isOwner(get(/databases/$(database)/documents/posts/$(postId)).data.authorUid));
         allow update: if false;
-        allow delete: if isValidId(postId) && isValidId(likerUid) && (isOwner(likerUid) || isAdmin());
+        allow delete: if isValidId(postId) && isValidId(likerUid) &&
+          ((isOwner(likerUid) && isAccountActive()) || isAdmin());
       }
 
       match /comments/{commentId} {
-        allow get: if isValidId(postId) && isValidId(commentId);
-        allow list: if existing().postId == postId;
+        allow get: if isValidId(postId) && isValidId(commentId) &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          (get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true ||
+            isOwner(get(/databases/$(database)/documents/posts/$(postId)).data.authorUid) ||
+            isModeratorOrAdmin());
+        allow list: if existing().postId == postId &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          (get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true ||
+            isOwner(get(/databases/$(database)/documents/posts/$(postId)).data.authorUid) ||
+            isModeratorOrAdmin());
         allow create: if isVerifiedUser() &&
           isAccountActive() &&
           isValidId(postId) &&
@@ -731,8 +899,12 @@ service cloud.firestore {
           incoming().postId == postId &&
           incoming().commentId == commentId &&
           incoming().authorUid == request.auth.uid &&
+          matchesProfileName(incoming().authorName) &&
           incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/posts/$(postId));
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.isActive == true &&
+          (get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true ||
+            isOwner(get(/databases/$(database)/documents/posts/$(postId)).data.authorUid));
         allow update: if false;
         allow delete: if isValidId(postId) && isValidId(commentId) &&
           ((isOwner(existing().authorUid) && isAccountActive()) || isModeratorOrAdmin());
@@ -752,7 +924,11 @@ service cloud.firestore {
         isValidId(connectionId) &&
         isValidConnection(incoming()) &&
         incoming().connectionId == connectionId &&
+        incoming().participantUids[0] < incoming().participantUids[1] &&
+        incoming().connectionId == (incoming().participantUids[0] + '_' + incoming().participantUids[1]) &&
         incoming().requesterUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().addresseeUid)) &&
+        get(/databases/$(database)/documents/profiles/$(incoming().addresseeUid)).data.isActive == true &&
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -776,7 +952,7 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(connectionId) && isSignedIn() &&
-        (request.auth.uid in existing().participantUids || isAdmin());
+        ((request.auth.uid in existing().participantUids && isAccountActive()) || isAdmin());
     }
 
     // ------------------------------------------------------------------
@@ -793,9 +969,18 @@ service cloud.firestore {
         isValidFollow(incoming()) &&
         incoming().followId == followId &&
         incoming().followerUid == request.auth.uid &&
+        incoming().followId == (request.auth.uid + '_' + incoming().targetType + '_' + incoming().targetId) &&
+        !(incoming().targetType == 'user' && incoming().targetId == request.auth.uid) &&
+        (
+          (incoming().targetType == 'user' &&
+            exists(/databases/$(database)/documents/profiles/$(incoming().targetId)) &&
+            get(/databases/$(database)/documents/profiles/$(incoming().targetId)).data.isActive == true) ||
+          (incoming().targetType == 'org' && isOrgActive(incoming().targetId))
+        ) &&
         incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(followId) && isSignedIn() && (isOwner(existing().followerUid) || isAdmin());
+      allow delete: if isValidId(followId) && isSignedIn() &&
+        ((isOwner(existing().followerUid) && isAccountActive()) || isAdmin());
     }
 
     // ------------------------------------------------------------------
@@ -813,7 +998,7 @@ service cloud.firestore {
         incoming().isActive == true &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/organizations/$(incoming().orgId)) &&
+        isOrgActive(incoming().orgId) &&
         (isOrgAdmin(incoming().orgId) || isAdmin());
       allow update: if isVerifiedUser() &&
         isValidId(jobId) &&
@@ -827,6 +1012,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             isAccountActive() &&
+            isOrgActive(existing().orgId) &&
             isOrgAdmin(existing().orgId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'department', 'location', 'specialty',
@@ -853,6 +1039,9 @@ service cloud.firestore {
         incoming().notifId == notifId &&
         incoming().actorUid == request.auth.uid &&
         incoming().recipientUid != request.auth.uid &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().recipientUid)) &&
+        matchesProfileName(incoming().actorName) &&
+        isValidNotificationTarget(incoming()) &&
         incoming().isRead == false &&
         incoming().createdAt == request.time;
       allow update: if isVerifiedUser() &&
@@ -866,7 +1055,7 @@ service cloud.firestore {
         incoming().isRead == true &&
         incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if isValidId(notifId) && isSignedIn() &&
-        (isOwner(existing().recipientUid) || isAdmin());
+        ((isOwner(existing().recipientUid) && isAccountActive()) || isAdmin());
     }
 
     // ------------------------------------------------------------------
@@ -927,6 +1116,7 @@ service cloud.firestore {
         incoming().participantUids[0] < incoming().participantUids[1] &&
         incoming().conversationId == (incoming().participantUids[0] + '_' + incoming().participantUids[1]) &&
         request.auth.uid in incoming().participantUids &&
+        isAcceptedConnectionPair(conversationId) &&
         incoming().lastSenderUid == request.auth.uid &&
         incoming().lastMessageAt == request.time &&
         incoming().createdAt == request.time &&
@@ -936,6 +1126,7 @@ service cloud.firestore {
         isValidPairId(conversationId) &&
         isValidConversation(incoming()) &&
         request.auth.uid in existing().participantUids &&
+        isAcceptedConnectionPair(conversationId) &&
         incoming().conversationId == existing().conversationId &&
         incoming().participantUids == existing().participantUids &&
         incoming().createdAt == existing().createdAt &&
@@ -960,13 +1151,26 @@ service cloud.firestore {
           incoming().conversationId == conversationId &&
           incoming().messageId == messageId &&
           incoming().senderUid == request.auth.uid &&
+          matchesProfileName(incoming().senderName) &&
           incoming().createdAt == request.time &&
+          isAcceptedConnectionPair(conversationId) &&
           request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow update: if false;
         allow delete: if isValidPairId(conversationId) && isValidId(messageId) && isSignedIn() &&
+          isAccountActive() &&
           isOwner(existing().senderUid) &&
           request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
       }
+    }
+
+    // ------------------------------------------------------------------
+    // Account Deletion Jobs (Auditable server-side lifecycle records)
+    // Read strictly by owning user or platform admin; all client writes denied.
+    // ------------------------------------------------------------------
+    match /accountDeletionJobs/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
     }
   }
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Flag, Globe, MapPin, Plus, Trash2 } from 'lucide-react';
+import { formatUserErrorMessage } from '../firebase';
 import type {
   FeedPost,
   JobListing,
@@ -9,7 +10,7 @@ import type {
   PublicProfile,
   ReportTargetType,
 } from '../types';
-import { validateJobInput, validateOrgInput } from '../utils/validation';
+import { isEmailAddress, validateJobInput, validateOrgInput } from '../utils/validation';
 import { Avatar } from './Avatar';
 import { PostCard } from './FeedView';
 
@@ -18,6 +19,10 @@ interface OrganizationsDirectoryProps {
   settings: PlatformSettings;
   followedOrgIds: Set<string>;
   isSignedIn: boolean;
+  isSuspended?: boolean;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   onSignIn: () => void;
   onOpenOrg: (orgId: string) => void;
   onToggleFollowOrg: (org: Organization) => void;
@@ -35,6 +40,10 @@ export function OrganizationsDirectoryView({
   settings,
   followedOrgIds,
   isSignedIn,
+  isSuspended = false,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onSignIn,
   onOpenOrg,
   onToggleFollowOrg,
@@ -51,6 +60,7 @@ export function OrganizationsDirectoryView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSuspended || submitting) return;
     const errs = validateOrgInput({ name, industry, description, location, website });
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
@@ -63,7 +73,7 @@ export function OrganizationsDirectoryView({
       setDescription('');
       setShowCreate(false);
     } catch (err) {
-      setErrors({ form: err instanceof Error ? err.message : 'Unable to create organization.' });
+      setErrors({ form: formatUserErrorMessage(err, 'Unable to create organization.') });
     } finally {
       setSubmitting(false);
     }
@@ -80,8 +90,9 @@ export function OrganizationsDirectoryView({
         </div>
         <button
           type="button"
+          disabled={isSuspended}
           onClick={() => (isSignedIn ? setShowCreate((prev) => !prev) : onSignIn())}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer whitespace-nowrap self-start"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-50 cursor-pointer whitespace-nowrap self-start"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           Create Organization
@@ -205,20 +216,34 @@ export function OrganizationsDirectoryView({
                 </span>
                 <button
                   type="button"
+                  disabled={isSuspended || (!following && !org.isActive)}
                   onClick={() => (isSignedIn ? onToggleFollowOrg(org) : onSignIn())}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 cursor-pointer ${
                     following
                       ? 'bg-[#EBF3FE] text-[#0B5ED7]'
                       : 'border border-[#CBD5E1] text-[#334155] hover:bg-[#F4F7FB]'
                   }`}
                 >
-                  {following ? 'Following' : 'Follow'}
+                  {following ? 'Following' : org.isActive ? 'Follow' : 'Suspended'}
                 </button>
               </div>
             </div>
           );
         })}
       </div>
+
+      {hasMore && onLoadMore && (
+        <div className="text-center pt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={onLoadMore}
+            className="px-5 py-2 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+          >
+            {loadingMore ? 'Loading organizations...' : 'Load more organizations'}
+          </button>
+        </div>
+      )}
     </main>
   );
 }
@@ -231,6 +256,7 @@ interface OrganizationDetailViewProps {
   isFollowing: boolean;
   isOrgOwnerOrAdmin: boolean;
   isSignedIn: boolean;
+  isSuspended?: boolean;
   currentUid: string | null;
   isAdmin: boolean;
   settings: PlatformSettings;
@@ -252,6 +278,7 @@ interface OrganizationDetailViewProps {
   onToggleLike: (post: FeedPost) => void;
   onLoadComments: (postId: string) => void;
   onAddComment: (post: FeedPost, content: string) => Promise<void>;
+  onDeleteComment?: (post: FeedPost, commentId: string) => void;
   onDeletePost: (postId: string) => void;
   onOpenProfile: (uid: string) => void;
   onReport: (targetType: ReportTargetType, targetId: string, label: string) => void;
@@ -265,6 +292,7 @@ export function OrganizationDetailView({
   isFollowing,
   isOrgOwnerOrAdmin,
   isSignedIn,
+  isSuspended = false,
   currentUid,
   isAdmin,
   settings,
@@ -278,12 +306,14 @@ export function OrganizationDetailView({
   onToggleLike,
   onLoadComments,
   onAddComment,
+  onDeleteComment,
   onDeletePost,
   onOpenProfile,
   onReport,
 }: OrganizationDetailViewProps) {
   const [tab, setTab] = useState<'about' | 'posts' | 'jobs' | 'people'>('about');
   const [postContent, setPostContent] = useState('');
+  const [postError, setPostError] = useState('');
   const [posting, setPosting] = useState(false);
 
   const [showJobForm, setShowJobForm] = useState(false);
@@ -295,14 +325,20 @@ export function OrganizationDetailView({
   const [jobDesc, setJobDesc] = useState('');
   const [jobLink, setJobLink] = useState('');
   const [jobErrors, setJobErrors] = useState<Record<string, string>>({});
+  const [jobSubmitting, setJobSubmitting] = useState(false);
+
+  const canManageActiveOrg = isOrgOwnerOrAdmin && org.isActive && !isSuspended;
 
   const handleOrgPost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!postContent.trim()) return;
+    if (!postContent.trim() || posting || !canManageActiveOrg) return;
+    setPostError('');
     setPosting(true);
     try {
       await onCreateOrgPost(postContent.trim());
       setPostContent('');
+    } catch (err) {
+      setPostError(formatUserErrorMessage(err, 'Unable to publish organization update.'));
     } finally {
       setPosting(false);
     }
@@ -310,6 +346,7 @@ export function OrganizationDetailView({
 
   const handleJobSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (jobSubmitting || !canManageActiveOrg) return;
     const errs = validateJobInput({
       title: jobTitle,
       department: jobDept,
@@ -320,21 +357,28 @@ export function OrganizationDetailView({
     });
     setJobErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    await onCreateOrgJob({
-      title: jobTitle,
-      department: jobDept,
-      specialty: jobSpec,
-      location: jobLoc,
-      experienceRequired: jobExp,
-      description: jobDesc,
-      applicationLink: jobLink,
-    });
-    setJobTitle('');
-    setJobDept('');
-    setJobExp('');
-    setJobDesc('');
-    setJobLink('');
-    setShowJobForm(false);
+    setJobSubmitting(true);
+    try {
+      await onCreateOrgJob({
+        title: jobTitle,
+        department: jobDept,
+        specialty: jobSpec,
+        location: jobLoc,
+        experienceRequired: jobExp,
+        description: jobDesc,
+        applicationLink: jobLink,
+      });
+      setJobTitle('');
+      setJobDept('');
+      setJobExp('');
+      setJobDesc('');
+      setJobLink('');
+      setShowJobForm(false);
+    } catch (err) {
+      setJobErrors({ form: formatUserErrorMessage(err, 'Unable to publish job listing.') });
+    } finally {
+      setJobSubmitting(false);
+    }
   };
 
   return (
@@ -365,14 +409,15 @@ export function OrganizationDetailView({
             <div className="flex items-center gap-2 pb-1">
               <button
                 type="button"
+                disabled={isSuspended || (!isFollowing && !org.isActive)}
                 onClick={onToggleFollow}
-                className={`px-5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                className={`px-5 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 cursor-pointer ${
                   isFollowing
                     ? 'bg-[#EBF3FE] text-[#0B5ED7] border border-[#0B5ED7]'
                     : 'bg-[#0B5ED7] text-white hover:bg-[#084298]'
                 }`}
               >
-                {isFollowing ? 'Following' : 'Follow'}
+                {isFollowing ? 'Following' : org.isActive ? 'Follow' : 'Suspended'}
               </button>
               {isSignedIn && (
                 <button
@@ -442,9 +487,18 @@ export function OrganizationDetailView({
         </section>
       )}
 
+      {!org.isActive && (
+        <div
+          role="alert"
+          className="bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] rounded-xl px-4 py-3 text-sm"
+        >
+          This organization page is currently suspended. New posts, job listings, and follows are disabled.
+        </div>
+      )}
+
       {tab === 'posts' && (
         <div className="space-y-5">
-          {isOrgOwnerOrAdmin && (
+          {canManageActiveOrg && (
             <form onSubmit={handleOrgPost} className="bg-white border border-[#DCE4EE] rounded-xl p-5 space-y-3">
               <label htmlFor="org-post-text" className="block font-display text-sm font-semibold text-[#0F172A]">
                 Happening at {org.name}
@@ -457,6 +511,11 @@ export function OrganizationDetailView({
                 placeholder={`Share news or announcements from ${org.name}...`}
                 className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
               />
+              {postError && (
+                <p role="alert" className="text-xs text-[#B91C1C]">
+                  {postError}
+                </p>
+              )}
               <div className="flex justify-end">
                 <button
                   type="submit"
@@ -480,11 +539,13 @@ export function OrganizationDetailView({
                 isLiked={likedPostIds.has(post.postId)}
                 comments={commentsByPost[post.postId] ?? []}
                 isSignedIn={isSignedIn}
+                isSuspended={isSuspended}
                 currentUid={currentUid}
-                isAdmin={isAdmin}
+                isAdmin={isAdmin || isOrgOwnerOrAdmin}
                 onToggleLike={onToggleLike}
                 onLoadComments={onLoadComments}
                 onAddComment={onAddComment}
+                onDeleteComment={onDeleteComment}
                 onDeletePost={onDeletePost}
                 onOpenProfile={onOpenProfile}
                 onOpenOrg={() => {}}
@@ -502,7 +563,7 @@ export function OrganizationDetailView({
             <h2 className="font-display text-lg font-semibold text-[#0F172A]">
               Open Positions at {org.name}
             </h2>
-            {isOrgOwnerOrAdmin && (
+            {canManageActiveOrg && (
               <button
                 type="button"
                 onClick={() => setShowJobForm((prev) => !prev)}
@@ -513,7 +574,7 @@ export function OrganizationDetailView({
             )}
           </div>
 
-          {showJobForm && isOrgOwnerOrAdmin && (
+          {showJobForm && canManageActiveOrg && (
             <form onSubmit={handleJobSubmit} className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -598,7 +659,11 @@ export function OrganizationDetailView({
                   placeholder="careers@hospital.org or https://..."
                   className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm"
                 />
+                {jobErrors.applicationLink && (
+                  <p className="text-xs text-[#B91C1C] mt-1">{jobErrors.applicationLink}</p>
+                )}
               </div>
+              {jobErrors.form && <p role="alert" className="text-xs text-[#B91C1C]">{jobErrors.form}</p>}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -609,9 +674,10 @@ export function OrganizationDetailView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium cursor-pointer"
+                  disabled={jobSubmitting}
+                  className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium disabled:opacity-60 cursor-pointer"
                 >
-                  Publish Job
+                  {jobSubmitting ? 'Publishing...' : 'Publish Job'}
                 </button>
               </div>
             </form>
@@ -650,10 +716,12 @@ export function OrganizationDetailView({
                       <a href={job.applicationLink} target="_blank" rel="noopener noreferrer" className="hover:underline">
                         {job.applicationLink}
                       </a>
-                    ) : (
+                    ) : isEmailAddress(job.applicationLink) ? (
                       <a href={`mailto:${job.applicationLink}`} className="hover:underline">
                         {job.applicationLink}
                       </a>
+                    ) : (
+                      <span className="text-[#475569]">{job.applicationLink}</span>
                     )}
                   </p>
                 )}

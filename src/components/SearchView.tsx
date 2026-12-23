@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
-import type { JobListing, Organization, PlatformSettings, PublicProfile } from '../types';
+import type { ConnectionRecord, JobListing, Organization, PlatformSettings, PublicProfile } from '../types';
+import { getConnectionRelationship } from '../utils/connections';
 import { filterJobs, filterOrganizations, filterPeople } from '../utils/validation';
 import { Avatar } from './Avatar';
 
@@ -11,12 +12,27 @@ interface SearchViewProps {
   settings: PlatformSettings;
   followedOrgIds: Set<string>;
   isSignedIn: boolean;
+  isSuspended?: boolean;
+  currentUid: string | null;
+  connections: ConnectionRecord[];
+  connectionsLoading: boolean;
   onSignIn: () => void;
   onOpenProfile: (uid: string) => void;
   onOpenOrg: (orgId: string) => void;
   onConnect: (uid: string) => void;
+  onAcceptConnection: (conn: ConnectionRecord) => void;
+  onRemoveConnection: (connectionId: string) => void;
   onMessage: (uid: string) => void;
   onToggleFollowOrg: (org: Organization) => void;
+  hasMoreProfiles?: boolean;
+  loadingMoreProfiles?: boolean;
+  onLoadMoreProfiles?: () => void;
+  hasMoreOrgs?: boolean;
+  loadingMoreOrgs?: boolean;
+  onLoadMoreOrgs?: () => void;
+  hasMoreJobs?: boolean;
+  loadingMoreJobs?: boolean;
+  onLoadMoreJobs?: () => void;
   externalQuery?: string;
   onExternalQueryChange?: (q: string) => void;
 }
@@ -28,12 +44,27 @@ export function SearchView({
   settings,
   followedOrgIds,
   isSignedIn,
+  isSuspended = false,
+  currentUid,
+  connections,
+  connectionsLoading,
   onSignIn,
   onOpenProfile,
   onOpenOrg,
   onConnect,
+  onAcceptConnection,
+  onRemoveConnection,
   onMessage,
   onToggleFollowOrg,
+  hasMoreProfiles = false,
+  loadingMoreProfiles = false,
+  onLoadMoreProfiles,
+  hasMoreOrgs = false,
+  loadingMoreOrgs = false,
+  onLoadMoreOrgs,
+  hasMoreJobs = false,
+  loadingMoreJobs = false,
+  onLoadMoreJobs,
   externalQuery,
   onExternalQueryChange,
 }: SearchViewProps) {
@@ -296,47 +327,127 @@ export function SearchView({
                 No people match these filters. Try broadening your search.
               </div>
             ) : (
-              peopleResults.map((person) => (
-                <div key={person.uid} className="bg-white border border-[#DCE4EE] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <button
-                    type="button"
-                    onClick={() => onOpenProfile(person.uid)}
-                    className="flex items-start gap-3.5 text-left min-w-0 cursor-pointer"
-                  >
-                    <Avatar src={person.photoUrl} name={person.name} size="lg" />
-                    <div className="min-w-0">
-                      <p className="font-display text-base font-semibold text-[#0F172A] hover:text-[#0B5ED7]">
-                        {person.name}
-                      </p>
-                      <p className="text-sm text-[#334155] mt-0.5">
-                        {person.headline || (person.accountType === 'doctor' ? person.specialty : 'General User')}
-                      </p>
-                      <p className="text-xs text-[#64748B] mt-1">
-                        {person.accountType === 'doctor' ? 'Healthcare Professional' : 'General User'}
-                        {person.location ? ` · ${person.location}` : ''}
-                        {person.experienceYears ? ` · ${person.experienceYears} yrs exp (self-declared)` : ''}
-                      </p>
+              peopleResults.map((person) => {
+                const rel = getConnectionRelationship(connections, currentUid, person.uid);
+                return (
+                  <div key={person.uid} className="bg-white border border-[#DCE4EE] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(person.uid)}
+                      className="flex items-start gap-3.5 text-left min-w-0 cursor-pointer"
+                    >
+                      <Avatar src={person.photoUrl} name={person.name} size="lg" />
+                      <div className="min-w-0">
+                        <p className="font-display text-base font-semibold text-[#0F172A] hover:text-[#0B5ED7]">
+                          {person.name}
+                        </p>
+                        <p className="text-sm text-[#334155] mt-0.5">
+                          {person.headline || (person.accountType === 'doctor' ? person.specialty : 'General User')}
+                        </p>
+                        <p className="text-xs text-[#64748B] mt-1">
+                          {person.accountType === 'doctor' ? 'Healthcare Professional' : 'General User'}
+                          {person.location ? ` · ${person.location}` : ''}
+                          {person.experienceYears ? ` · ${person.experienceYears} yrs exp (self-declared)` : ''}
+                        </p>
+                      </div>
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+                      {!isSignedIn ? (
+                        <button
+                          type="button"
+                          onClick={onSignIn}
+                          className="px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          Connect
+                        </button>
+                      ) : rel.state === 'self' ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile(person.uid)}
+                          className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#334155] text-sm font-medium hover:bg-[#E2E8F0] transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          View Profile
+                        </button>
+                      ) : connectionsLoading ? (
+                        <span className="px-4 py-2 rounded-lg bg-[#EEF3F8] text-[#64748B] text-sm font-medium whitespace-nowrap">
+                          Loading...
+                        </span>
+                      ) : rel.state === 'connected' ? (
+                        <>
+                          <span className="px-3.5 py-2 rounded-lg bg-[#EEF3F8] text-[#334155] text-sm font-medium whitespace-nowrap">
+                            Connected
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onMessage(person.uid)}
+                            className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            Message
+                          </button>
+                        </>
+                      ) : rel.state === 'pending_sent' && rel.connection ? (
+                        <>
+                          <span className="px-3.5 py-2 rounded-lg bg-[#EEF3F8] text-[#475569] text-sm font-medium whitespace-nowrap">
+                            Pending
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isSuspended}
+                            aria-label={`Cancel request to ${person.name}`}
+                            onClick={() => onRemoveConnection(rel.connection!.connectionId)}
+                            className="px-3 py-2 rounded-lg border border-[#CBD5E1] text-[#475569] text-sm font-medium hover:bg-[#F4F7FB] transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : rel.state === 'pending_received' && rel.connection ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isSuspended}
+                            aria-label={`Accept request from ${person.name}`}
+                            onClick={() => onAcceptConnection(rel.connection!)}
+                            className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSuspended}
+                            aria-label={`Reject request from ${person.name}`}
+                            onClick={() => onRemoveConnection(rel.connection!.connectionId)}
+                            className="px-4 py-2 rounded-lg border border-[#CBD5E1] text-[#475569] text-sm font-medium hover:bg-[#F4F7FB] transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSuspended}
+                          onClick={() => onConnect(person.uid)}
+                          className="px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          Connect
+                        </button>
+                      )}
                     </div>
-                  </button>
-                  <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => (isSignedIn ? onConnect(person.uid) : onSignIn())}
-                      className="px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      Connect
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => (isSignedIn ? onMessage(person.uid) : onSignIn())}
-                      className="px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      Message
-                    </button>
                   </div>
-                </div>
-              ))
+                );
+              })
             )
+          )}
+          {tab === 'people' && hasMoreProfiles && onLoadMoreProfiles && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreProfiles}
+                onClick={onLoadMoreProfiles}
+                className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-50 cursor-pointer"
+              >
+                {loadingMoreProfiles ? 'Loading more people...' : 'Load more people'}
+              </button>
+            </div>
           )}
 
           {tab === 'organizations' && (
@@ -347,6 +458,7 @@ export function SearchView({
             ) : (
               orgResults.map((org) => {
                 const following = followedOrgIds.has(org.orgId);
+                const orgSuspended = org.isActive === false;
                 return (
                   <div key={org.orgId} className="bg-white border border-[#DCE4EE] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <button
@@ -358,6 +470,9 @@ export function SearchView({
                       <div className="min-w-0">
                         <p className="font-display text-base font-semibold text-[#0F172A] hover:text-[#0B5ED7]">
                           {org.name}
+                          {orgSuspended && (
+                            <span className="ml-2 text-xs font-medium text-[#B91C1C]">(Suspended)</span>
+                          )}
                         </p>
                         <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
                           {org.industry} · {org.location} · {org.followersCount.toLocaleString()} followers
@@ -367,8 +482,9 @@ export function SearchView({
                     </button>
                     <button
                       type="button"
+                      disabled={isSignedIn && (isSuspended || (orgSuspended && !following))}
                       onClick={() => (isSignedIn ? onToggleFollowOrg(org) : onSignIn())}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap self-start sm:self-center cursor-pointer ${
+                      className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap self-start sm:self-center disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         following
                           ? 'bg-[#EBF3FE] text-[#0B5ED7]'
                           : 'border border-[#CBD5E1] text-[#334155] hover:bg-[#F4F7FB]'
@@ -380,6 +496,18 @@ export function SearchView({
                 );
               })
             )
+          )}
+          {tab === 'organizations' && hasMoreOrgs && onLoadMoreOrgs && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreOrgs}
+                onClick={onLoadMoreOrgs}
+                className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-50 cursor-pointer"
+              >
+                {loadingMoreOrgs ? 'Loading more organizations...' : 'Load more organizations'}
+              </button>
+            </div>
           )}
 
           {tab === 'jobs' && (
@@ -410,6 +538,18 @@ export function SearchView({
                 </div>
               ))
             )
+          )}
+          {tab === 'jobs' && hasMoreJobs && onLoadMoreJobs && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreJobs}
+                onClick={onLoadMoreJobs}
+                className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-50 cursor-pointer"
+              >
+                {loadingMoreJobs ? 'Loading more jobs...' : 'Load more jobs'}
+              </button>
+            </div>
           )}
         </section>
       </div>
