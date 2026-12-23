@@ -57,6 +57,25 @@ export function sortMessagesChronologically(messages: DirectMessage[]): DirectMe
   return [...messages].sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
 }
 
+/**
+ * Merges paginated older messages with the live newest-window messages without duplicates,
+ * always returning messages in oldest-to-newest chronological order for chat rendering.
+ */
+export function mergeMessagePages(
+  olderMessages: DirectMessage[],
+  liveRecentMessages: DirectMessage[]
+): DirectMessage[] {
+  const map = new Map<string, DirectMessage>();
+  for (const msg of olderMessages) {
+    map.set(msg.messageId, msg);
+  }
+  // Live window takes precedence for matching IDs (e.g. resolved serverTimestamp)
+  for (const msg of liveRecentMessages) {
+    map.set(msg.messageId, msg);
+  }
+  return sortMessagesChronologically(Array.from(map.values()));
+}
+
 export function filterConversations(
   conversations: Conversation[],
   currentUid: string,

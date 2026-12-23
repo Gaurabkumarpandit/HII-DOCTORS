@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { Flag, MessageSquare, Send, ThumbsUp, Trash2 } from 'lucide-react';
 import { formatUserErrorMessage } from '../firebase';
 import type { FeedPost, Organization, PostComment, PublicProfile, ReportTargetType } from '../types';
+import { getCollapsedPostPreview, shouldCollapseLongPost } from '../utils/mobileNav';
 import { formatRelativeDate } from '../utils/validation';
 import { Avatar } from './Avatar';
 
@@ -24,7 +25,7 @@ interface PostCardProps {
   onReport: (targetType: ReportTargetType, targetId: string, label: string) => void;
 }
 
-export function PostCard({
+export const PostCard = memo(function PostCard({
   post,
   isLiked,
   comments,
@@ -44,12 +45,17 @@ export function PostCard({
 }: PostCardProps) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [showAllComments, setShowAllComments] = useState(false);
+  const [expandedText, setExpandedText] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [commentError, setCommentError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const commentsLoadedRef = useRef(false);
 
   const canDelete = Boolean(currentUid && !isSuspended && (post.authorUid === currentUid || isAdmin));
+  const isLongPost = shouldCollapseLongPost(post.content);
+  const displayedContent = isLongPost && !expandedText
+    ? getCollapsedPostPreview(post.content)
+    : post.content;
 
   const handleToggleComments = () => {
     const next = !commentsOpen;
@@ -112,12 +118,12 @@ export function PostCard({
   const visibleComments = showAllComments ? comments : comments.slice(0, 2);
 
   return (
-    <article className="bg-white border border-[#DCE4EE] rounded-xl p-5">
-      <div className="flex items-start justify-between gap-3 mb-3">
+    <article className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2.5 sm:gap-3 mb-3">
         <button
           type="button"
           onClick={handleAuthorClick}
-          className="flex items-start gap-3 text-left min-w-0 cursor-pointer group"
+          className="flex items-start gap-3 text-left min-w-0 flex-1 cursor-pointer group"
         >
           <Avatar
             src={post.authorPhotoUrl}
@@ -125,21 +131,21 @@ export function PostCard({
             size="md"
             variant={post.authorAccountType === 'org' ? 'org' : 'person'}
           />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="font-display text-sm font-semibold text-[#0F172A] group-hover:text-[#0B5ED7] transition-colors truncate">
               {post.authorName}
             </p>
             <p className="text-xs text-[#64748B] truncate">
               {post.authorHeadline || (post.authorAccountType === 'doctor' ? 'Healthcare Professional' : 'Member')}
             </p>
-            <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+            <p className="text-[11px] sm:text-xs text-[#64748B] mt-0.5 tabular-nums truncate">
               {formatRelativeDate(post.createdAt)}
               {post.authorAccountType === 'org' ? ' · Organization' : ' · Self-declared'}
             </p>
           </div>
         </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           {isSignedIn && (
             <button
               type="button"
@@ -163,11 +169,22 @@ export function PostCard({
         </div>
       </div>
 
-      <p className="text-[15px] text-[#1E293B] leading-relaxed whitespace-pre-wrap mb-4">
-        {renderContent(post.content)}
-      </p>
+      <div className="mb-4">
+        <p className="text-[15px] text-[#1E293B] leading-[1.6] whitespace-pre-wrap break-words">
+          {renderContent(displayedContent)}
+        </p>
+        {isLongPost && (
+          <button
+            type="button"
+            onClick={() => setExpandedText((prev) => !prev)}
+            className="mt-1.5 text-xs font-semibold text-[#0B5ED7] hover:underline cursor-pointer"
+          >
+            {expandedText ? 'Show less' : 'See more'}
+          </button>
+        )}
+      </div>
 
-      <div className="flex items-center justify-between text-xs text-[#64748B] pb-3 border-b border-[#EEF3F8] tabular-nums">
+      <div className="flex items-center justify-between text-xs text-[#64748B] pb-2.5 border-b border-[#EEF3F8] tabular-nums">
         <span>{post.likesCount} {post.likesCount === 1 ? 'like' : 'likes'}</span>
         <button
           type="button"
@@ -179,29 +196,29 @@ export function PostCard({
         </button>
       </div>
 
-      <div className="flex items-center gap-2 pt-2">
+      <div className="grid grid-cols-2 gap-1.5 sm:gap-2 pt-2">
         <button
           type="button"
           aria-pressed={isLiked}
           disabled={isSuspended}
           onClick={() => onToggleLike(post)}
-          className={`flex-1 inline-flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+          className={`inline-flex items-center justify-center gap-2 min-h-[42px] px-2 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
             isLiked
               ? 'bg-[#EBF3FE] text-[#0B5ED7]'
               : 'text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A]'
           }`}
         >
-          <ThumbsUp className="w-4 h-4" aria-hidden="true" />
-          {isLiked ? 'Liked' : 'Like'}
+          <ThumbsUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{isLiked ? 'Liked' : 'Like'}</span>
         </button>
         <button
           type="button"
           aria-expanded={commentsOpen}
           onClick={handleToggleComments}
-          className="flex-1 inline-flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A] transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 min-h-[42px] px-2 py-2 rounded-lg text-sm font-medium text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A] transition-colors cursor-pointer"
         >
-          <MessageSquare className="w-4 h-4" aria-hidden="true" />
-          Comment
+          <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Comment</span>
         </button>
       </div>
 
@@ -271,13 +288,13 @@ export function PostCard({
                     : 'Sign in to add a comment...'
                 }
                 disabled={!isSignedIn || isSuspended || submitting}
-                className="flex-1 px-3 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] disabled:bg-[#F4F7FB]"
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#CBD5E1] text-base sm:text-sm focus:outline-none focus:border-[#0B5ED7] disabled:bg-[#F4F7FB]"
               />
               <button
                 type="submit"
                 aria-label="Send comment"
                 disabled={!isSignedIn || isSuspended || submitting || !commentText.trim()}
-                className="p-2 rounded-lg bg-[#0B5ED7] text-white hover:bg-[#084298] disabled:opacity-50 transition-colors cursor-pointer"
+                className="w-10 h-10 inline-flex items-center justify-center rounded-lg bg-[#0B5ED7] text-white hover:bg-[#084298] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -292,7 +309,7 @@ export function PostCard({
       )}
     </article>
   );
-}
+});
 
 interface FeedViewProps {
   profile: PublicProfile | null;
@@ -311,6 +328,8 @@ interface FeedViewProps {
   connectionsCount: number;
   connectionsLoading?: boolean;
   loading: boolean;
+  feedError?: string | null;
+  onRetryFeed?: () => void;
   hasMorePosts?: boolean;
   loadingMorePosts?: boolean;
   onLoadMorePosts?: () => void;
@@ -347,6 +366,8 @@ export function FeedView({
   connectionsCount,
   connectionsLoading = false,
   loading,
+  feedError = null,
+  onRetryFeed,
   hasMorePosts = false,
   loadingMorePosts = false,
   onLoadMorePosts,
@@ -397,8 +418,8 @@ export function FeedView({
   };
 
   return (
-    <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 lg:py-8">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <main className="max-w-[1200px] mx-auto px-3.5 sm:px-6 py-4 sm:py-6 lg:py-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Left Sidebar: Mini Profile & Workspace Links */}
         <aside className="order-2 lg:order-1 lg:col-span-3 space-y-4">
           <div className="bg-white border border-[#DCE4EE] rounded-xl p-5">
@@ -497,31 +518,38 @@ export function FeedView({
         {/* Center Feed */}
         <section className="order-1 lg:order-2 lg:col-span-6 space-y-5">
           {/* Post Composer */}
-          <form onSubmit={handlePublish} className="bg-white border border-[#DCE4EE] rounded-xl p-5">
-            <label htmlFor="feed-composer" className="block font-display text-sm font-semibold text-[#0F172A] mb-2">
-              Share an update
-            </label>
-            <textarea
-              id="feed-composer"
-              rows={3}
-              value={composerText}
-              onChange={(e) => setComposerText(e.target.value)}
-              disabled={isSuspended}
-              placeholder={
-                isSuspended
-                  ? 'Posting is disabled while your account is suspended.'
-                  : 'What do you want to talk about? Add #hashtags...'
-              }
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7] resize-y disabled:bg-[#F4F7FB]"
-            />
+          <form onSubmit={handlePublish} className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-5">
+            <div className="flex items-start gap-3">
+              {isSignedIn && profile && (
+                <Avatar src={profile.photoUrl} name={profile.name} size="sm" className="hidden sm:flex mt-0.5" />
+              )}
+              <div className="flex-1 min-w-0">
+                <label htmlFor="feed-composer" className="block font-display text-sm font-semibold text-[#0F172A] mb-2">
+                  Share an update
+                </label>
+                <textarea
+                  id="feed-composer"
+                  rows={3}
+                  value={composerText}
+                  onChange={(e) => setComposerText(e.target.value)}
+                  disabled={isSuspended}
+                  placeholder={
+                    isSuspended
+                      ? 'Posting is disabled while your account is suspended.'
+                      : 'What do you want to talk about? Add #hashtags...'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-base sm:text-sm leading-relaxed focus:outline-none focus:border-[#0B5ED7] resize-y disabled:bg-[#F4F7FB]"
+                />
+              </div>
+            </div>
             {postError && (
               <p role="alert" className="text-xs text-[#B91C1C] mt-2">
                 {postError}
               </p>
             )}
             <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-[#EEF3F8]">
-              <p className="text-xs text-[#64748B]">
-                Text-only updates · Add #hashtags to categorize
+              <p className="text-[11px] sm:text-xs text-[#64748B]">
+                Text-only updates · Use #hashtags
               </p>
               <button
                 type="submit"
@@ -533,16 +561,34 @@ export function FeedView({
             </div>
           </form>
 
+          {feedError && (
+            <div
+              role="alert"
+              className="bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm"
+            >
+              <span>{feedError}</span>
+              {onRetryFeed && (
+                <button
+                  type="button"
+                  onClick={onRetryFeed}
+                  className="px-3.5 py-1.5 rounded-lg bg-white border border-[#F59E0B]/50 text-[#92400E] text-xs font-semibold hover:bg-[#FEF9C3] cursor-pointer self-start sm:self-auto"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Active Hashtag Filter */}
           {hashtagFilter && (
             <div className="flex items-center justify-between bg-[#EBF3FE] border border-[#C7DCF9] rounded-lg px-4 py-2.5 text-sm">
-              <span className="text-[#0F172A]">
-                Filtering feed by <span className="font-semibold text-[#0B5ED7]">#{hashtagFilter}</span>
+              <span className="text-[#0F172A] truncate">
+                Filtering by <span className="font-semibold text-[#0B5ED7]">#{hashtagFilter}</span>
               </span>
               <button
                 type="button"
                 onClick={() => onSetHashtagFilter('')}
-                className="text-xs font-medium text-[#0B5ED7] hover:underline cursor-pointer"
+                className="text-xs font-medium text-[#0B5ED7] hover:underline cursor-pointer shrink-0 ml-3"
               >
                 Clear filter
               </button>
@@ -550,19 +596,23 @@ export function FeedView({
           )}
 
           {/* Post List */}
-          {loading ? (
-            <div className="space-y-4">
-              {[1, 2].map((i) => (
-                <div key={i} className="bg-white border border-[#DCE4EE] rounded-xl p-5 animate-pulse space-y-3">
+          {loading && posts.length === 0 ? (
+            <div className="space-y-4" aria-busy="true" aria-label="Loading feed posts">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-5 animate-pulse space-y-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-full bg-[#EEF3F8]" />
+                    <div className="w-11 h-11 rounded-full bg-[#E2EBF6] shrink-0" />
                     <div className="space-y-1.5 flex-1">
-                      <div className="h-3.5 w-36 bg-[#EEF3F8] rounded" />
-                      <div className="h-3 w-52 bg-[#EEF3F8] rounded" />
+                      <div className="h-3.5 w-36 bg-[#E2EBF6] rounded" />
+                      <div className="h-3 w-52 max-w-full bg-[#EEF3F8] rounded" />
                     </div>
                   </div>
                   <div className="h-4 w-full bg-[#EEF3F8] rounded" />
                   <div className="h-4 w-4/5 bg-[#EEF3F8] rounded" />
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#EEF3F8]">
+                    <div className="h-9 bg-[#EEF3F8] rounded-lg" />
+                    <div className="h-9 bg-[#EEF3F8] rounded-lg" />
+                  </div>
                 </div>
               ))}
             </div>

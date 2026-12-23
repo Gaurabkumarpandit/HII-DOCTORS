@@ -425,71 +425,66 @@ export function TopNav({
         </div>
       </div>
 
-      {/* Collapsible Mobile Menu */}
+      {/* Collapsible Mobile Menu (Secondary Destinations) */}
       {mobileOpen && (
         <div className="lg:hidden border-t border-[#E5E7EB] bg-white px-4 py-3 space-y-1">
-          {[
-            { id: 'feed' as AppView, label: 'Feed', icon: Home, badge: 0 },
-            { id: 'network' as AppView, label: 'Network', icon: Users, badge: 0 },
-            { id: 'jobs' as AppView, label: 'Jobs', icon: Briefcase, badge: 0 },
-            { id: 'messages' as AppView, label: 'Messaging', icon: MessageCircleMore, badge: unreadMessages },
-            { id: 'blogs' as AppView, label: 'Blogs', icon: BookOpen, badge: 0 },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNav(item.id)}
-                className={`flex items-center justify-between w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
-                  isActive
-                    ? 'bg-[#F1F5F9] text-[#0F172A]'
-                    : 'text-[#334155] hover:bg-[#F8FAFC]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  {item.label}
-                </span>
-                {item.badge > 0 && (
-                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#CC1016] text-white text-[11px] font-bold leading-5 text-center tabular-nums">
-                    {formatBadgeCount(item.badge)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+            More
+          </p>
+          <button
+            type="button"
+            onClick={() => (isSignedIn ? handleNav('notifications') : (() => { setMobileOpen(false); onSignIn(); })())}
+            className={`flex items-center justify-between w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              activeView === 'notifications'
+                ? 'bg-[#F1F5F9] text-[#0F172A]'
+                : 'text-[#334155] hover:bg-[#F8FAFC]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Notifications
+            </span>
+            {isSignedIn && unreadNotifications > 0 && (
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#CC1016] text-white text-[11px] font-bold leading-5 text-center tabular-nums">
+                {formatBadgeCount(unreadNotifications)}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNav('organizations')}
+            className={`flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              activeView === 'organizations' || activeView === 'org-detail'
+                ? 'bg-[#F1F5F9] text-[#0F172A]'
+                : 'text-[#334155] hover:bg-[#F8FAFC]'
+            }`}
+          >
+            <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+            Organizations
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNav('blogs')}
+            className={`flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              activeView === 'blogs'
+                ? 'bg-[#F1F5F9] text-[#0F172A]'
+                : 'text-[#334155] hover:bg-[#F8FAFC]'
+            }`}
+          >
+            <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+            Blogs
+          </button>
 
           {isSignedIn ? (
             <>
               <button
                 type="button"
-                onClick={() => handleNav('notifications')}
-                className="flex items-center justify-between w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  Notifications
-                </span>
-                {unreadNotifications > 0 && (
-                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#CC1016] text-white text-[11px] font-bold leading-5 text-center tabular-nums">
-                    {formatBadgeCount(unreadNotifications)}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleNav('profile')}
-                className="flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
-              >
-                <User className="w-4 h-4 shrink-0" aria-hidden="true" />
-                My Profile
-              </button>
-              <button
-                type="button"
                 onClick={() => handleNav('settings')}
-                className="flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                className={`flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+                  activeView === 'settings'
+                    ? 'bg-[#F1F5F9] text-[#0F172A]'
+                    : 'text-[#334155] hover:bg-[#F8FAFC]'
+                }`}
               >
                 <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Settings
@@ -498,12 +493,17 @@ export function TopNav({
                 <button
                   type="button"
                   onClick={() => handleNav('admin')}
-                  className="flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
+                  className={`flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+                    activeView === 'admin'
+                      ? 'bg-[#F1F5F9] text-[#0F172A]'
+                      : 'text-[#334155] hover:bg-[#F8FAFC]'
+                  }`}
                 >
                   <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
                   Admin
                 </button>
               )}
+              <div className="my-1 border-t border-[#F1F5F9]" />
               <button
                 type="button"
                 onClick={() => {
@@ -517,29 +517,16 @@ export function TopNav({
               </button>
             </>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  onSignIn();
-                }}
-                className="flex items-center gap-2.5 w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F8FAFC] cursor-pointer"
-              >
-                <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Notifications
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  onSignIn();
-                }}
-                className="mt-2 w-full px-4 py-2.5 rounded-full bg-[#0B5ED7] text-white text-sm font-medium cursor-pointer"
-              >
-                Sign In / Choose Role
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onSignIn();
+              }}
+              className="mt-2 w-full px-4 py-2.5 rounded-full bg-[#0B5ED7] text-white text-sm font-medium cursor-pointer"
+            >
+              Sign In / Choose Role
+            </button>
           )}
         </div>
       )}

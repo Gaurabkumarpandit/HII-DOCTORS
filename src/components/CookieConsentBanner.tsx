@@ -41,7 +41,7 @@ export function CookieConsentBanner({
     <div
       role="region"
       aria-label="Cookie consent"
-      className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#CBD5E1] shadow-sm"
+      className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 bg-white border-t border-[#CBD5E1] shadow-sm"
     >
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-[#334155]">
         <p className="text-center sm:text-left leading-snug">

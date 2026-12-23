@@ -49,6 +49,8 @@ export function Avatar({
       <img
         src={src}
         alt={name}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setErrored(true)}
         className={`${SIZE_CLASSES[size]} ${shape} object-cover shrink-0 bg-[#EEF3F8] border border-[#DCE4EE] ${className}`}

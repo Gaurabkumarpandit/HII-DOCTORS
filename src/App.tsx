@@ -21,8 +21,10 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedView } from './components/FeedView';
 import { Footer } from './components/Footer';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { ReportModal } from './components/ReportModal';
 import { RoleSelectModal } from './components/RoleSelectModal';
+import { RouteSkeleton } from './components/RouteSkeleton';
 import { TopNav } from './components/TopNav';
 import {
   DEFAULT_PLATFORM_SETTINGS,
@@ -34,44 +36,79 @@ import {
 } from './data/seedData';
 import { auth, formatUserErrorMessage, googleProvider, testConnection } from './firebase';
 
+import {
+  resolveMessagesTabRecipient,
+  retryDynamicImport,
+  shouldAutoRedirectToOnboarding,
+  shouldShowTargetDetailSkeleton,
+} from './utils/lazyRecovery';
+
 const AdminDashboardView = lazy(() =>
-  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+  retryDynamicImport(() =>
+    import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+  )
 );
 const BlogsView = lazy(() =>
-  import('./components/BlogsView').then((m) => ({ default: m.BlogsView }))
+  retryDynamicImport(() =>
+    import('./components/BlogsView').then((m) => ({ default: m.BlogsView }))
+  )
 );
 const JobsView = lazy(() =>
-  import('./components/JobsView').then((m) => ({ default: m.JobsView }))
+  retryDynamicImport(() =>
+    import('./components/JobsView').then((m) => ({ default: m.JobsView }))
+  )
 );
 const LegalPagesView = lazy(() =>
-  import('./components/LegalPagesView').then((m) => ({ default: m.LegalPagesView }))
+  retryDynamicImport(() =>
+    import('./components/LegalPagesView').then((m) => ({ default: m.LegalPagesView }))
+  )
 );
 const MessagingView = lazy(() =>
-  import('./components/MessagingView').then((m) => ({ default: m.MessagingView }))
+  retryDynamicImport(() =>
+    import('./components/MessagingView').then((m) => ({ default: m.MessagingView }))
+  )
 );
 const NetworkView = lazy(() =>
-  import('./components/NetworkView').then((m) => ({ default: m.NetworkView }))
+  retryDynamicImport(() =>
+    import('./components/NetworkView').then((m) => ({ default: m.NetworkView }))
+  )
 );
 const NotificationsView = lazy(() =>
-  import('./components/NotificationsAndSettings').then((m) => ({ default: m.NotificationsView }))
+  retryDynamicImport(() =>
+    import('./components/NotificationsAndSettings').then((m) => ({ default: m.NotificationsView }))
+  )
 );
 const SettingsView = lazy(() =>
-  import('./components/NotificationsAndSettings').then((m) => ({ default: m.SettingsView }))
+  retryDynamicImport(() =>
+    import('./components/NotificationsAndSettings').then((m) => ({ default: m.SettingsView }))
+  )
 );
 const OnboardingView = lazy(() =>
-  import('./components/OnboardingView').then((m) => ({ default: m.OnboardingView }))
+  retryDynamicImport(() =>
+    import('./components/OnboardingView').then((m) => ({ default: m.OnboardingView }))
+  )
 );
 const OrganizationsDirectoryView = lazy(() =>
-  import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationsDirectoryView }))
+  retryDynamicImport(() =>
+    import('./components/OrganizationsView').then((m) => ({
+      default: m.OrganizationsDirectoryView,
+    }))
+  )
 );
 const OrganizationDetailView = lazy(() =>
-  import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationDetailView }))
+  retryDynamicImport(() =>
+    import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationDetailView }))
+  )
 );
 const ProfileView = lazy(() =>
-  import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+  retryDynamicImport(() =>
+    import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+  )
 );
 const SearchView = lazy(() =>
-  import('./components/SearchView').then((m) => ({ default: m.SearchView }))
+  retryDynamicImport(() =>
+    import('./components/SearchView').then((m) => ({ default: m.SearchView }))
+  )
 );
 import {
   acceptConnectionRequest,
@@ -88,6 +125,8 @@ import {
   fetchFeedPostsPage,
   fetchJobsPage,
   fetchNotificationsPage,
+  fetchOlderConversationMessages,
+  fetchOrganizationById,
   fetchOrganizationsPage,
   fetchPlatformSettings,
   fetchPostComments,
@@ -113,6 +152,7 @@ import {
   togglePostLike,
   toggleUserActiveStatus,
   upsertUserProfile,
+  type MessageWindowUpdate,
   type PageCursor,
   type ServerAccountDeletionJob,
 } from './services/hiidoctorsService';
@@ -136,7 +176,16 @@ import type {
   ReportStatus,
   ReportTargetType,
 } from './types';
-import { getConversationId } from './utils/messaging';
+import {
+  createDeduplicatedLoader,
+  createSectionState,
+  INITIAL_SECTION_STATE,
+  withTimeout,
+  type DeduplicatedLoader,
+  type SectionLoadState,
+} from './utils/asyncLoad';
+import { getConversationId, mergeMessagePages } from './utils/messaging';
+import { shouldShowMobileBottomNav } from './utils/mobileNav';
 import {
   areRoutesEqual,
   buildRouteSearch,
@@ -158,6 +207,9 @@ import {
 import { applyDocumentSeo, resetDefaultSeo } from './utils/seoBlogs';
 
 const PENDING_ROLE_STORAGE_KEY = 'hiidoctors_pending_role';
+const PUBLIC_REQUEST_TIMEOUT_MS = 15_000;
+const PUBLIC_CACHE_TTL_MS = 60_000;
+const MESSAGE_PAGE_SIZE = 30;
 
 function readPendingRole(): AccountType | null {
   try {
@@ -243,7 +295,12 @@ function HiiDoctorsApp() {
   const [jobs, setJobs] = useState<JobListing[]>(SEED_JOBS);
   const [commentsByPost, setCommentsByPost] = useState<Record<string, PostComment[]>>(SEED_COMMENTS);
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
-  const [feedLoading, setFeedLoading] = useState(false);
+
+  const [profilesState, setProfilesState] = useState<SectionLoadState>(INITIAL_SECTION_STATE);
+  const [orgsState, setOrgsState] = useState<SectionLoadState>(INITIAL_SECTION_STATE);
+  const [postsState, setPostsState] = useState<SectionLoadState>(INITIAL_SECTION_STATE);
+  const [jobsState, setJobsState] = useState<SectionLoadState>(INITIAL_SECTION_STATE);
+  const [settingsState, setSettingsState] = useState<SectionLoadState>(INITIAL_SECTION_STATE);
 
   const [postsCursor, setPostsCursor] = useState<PageCursor>(null);
   const [postsHasMore, setPostsHasMore] = useState(false);
@@ -271,22 +328,37 @@ function HiiDoctorsApp() {
 
   const [connections, setConnections] = useState<ConnectionRecord[]>([]);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [follows, setFollows] = useState<Set<string>>(new Set());
   const [likedPostIds, setLikedPostIds] = useState<Set<string>>(new Set());
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
+  const [conversationsRetryNonce, setConversationsRetryNonce] = useState(0);
   const [activeRecipientUid, setActiveRecipientUid] = useState<string | null>(
     initialRoute.recipientUid ?? null
   );
-  const [activeMessages, setActiveMessages] = useState<DirectMessage[]>([]);
+  const [liveRecentMessages, setLiveRecentMessages] = useState<DirectMessage[]>([]);
+  const [olderMessages, setOlderMessages] = useState<DirectMessage[]>([]);
+  const [messagesCursor, setMessagesCursor] = useState<PageCursor>(null);
+  const [messagesHasMore, setMessagesHasMore] = useState(false);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesLoadingOlder, setMessagesLoadingOlder] = useState(false);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
+  const [messagesRetryNonce, setMessagesRetryNonce] = useState(0);
   const [isActiveOrgAdmin, setIsActiveOrgAdmin] = useState(false);
 
   const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(
     initialRoute.profileUid ?? null
   );
   const [targetProfileLoading, setTargetProfileLoading] = useState(false);
+  const [targetProfileError, setTargetProfileError] = useState<string | null>(null);
+  const [targetProfileRetryNonce, setTargetProfileRetryNonce] = useState(0);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(initialRoute.orgId ?? null);
+  const [targetOrgLoading, setTargetOrgLoading] = useState(false);
+  const [targetOrgError, setTargetOrgError] = useState<string | null>(null);
+  const [targetOrgRetryNonce, setTargetOrgRetryNonce] = useState(0);
   const [hashtagFilter, setHashtagFilter] = useState('');
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
@@ -297,10 +369,70 @@ function HiiDoctorsApp() {
   const toastTimerRef = useRef<number | null>(null);
   const inFlightLikeIdsRef = useRef<Set<string>>(new Set());
   const checkedLikeKeysRef = useRef<Set<string>>(new Set());
-  const publicDataLoadedRef = useRef(false);
+  const markedMsgNotifIdsRef = useRef<Set<string>>(new Set());
+  const testConnectionCalledRef = useRef(false);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const hasOlderMessagesLoadedRef = useRef(false);
   const authSeqRef = useRef(0);
+  const onboardingRedirectedUidRef = useRef<string | null>(null);
+  const activeViewRef = useRef<AppView>(activeView);
+  const navigateToRef = useRef<
+    ((next: RouteState, options?: { replace?: boolean; scrollTop?: boolean }) => void) | null
+  >(null);
+  const activeProfileUidRef = useRef<string | null>(selectedProfileUid);
+  const activeOrgIdRef = useRef<string | null>(selectedOrgId);
+  const publicProfilesRef = useRef<PublicProfile[]>(publicProfiles);
+  const organizationsRef = useRef<Organization[]>(organizations);
   const inFlightProfileUidsRef = useRef<Set<string>>(new Set());
   const missingProfileUidsRef = useRef<Set<string>>(new Set());
+  const inFlightOrgIdsRef = useRef<Set<string>>(new Set());
+  const missingOrgIdsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+
+  const publicLoadersRef = useRef<{
+    profiles: DeduplicatedLoader<Awaited<ReturnType<typeof fetchPublicProfilesPage>>>;
+    orgs: DeduplicatedLoader<Awaited<ReturnType<typeof fetchOrganizationsPage>>>;
+    posts: DeduplicatedLoader<Awaited<ReturnType<typeof fetchFeedPostsPage>>>;
+    jobs: DeduplicatedLoader<Awaited<ReturnType<typeof fetchJobsPage>>>;
+    settings: DeduplicatedLoader<Awaited<ReturnType<typeof fetchPlatformSettings>>>;
+  } | null>(null);
+
+  if (!publicLoadersRef.current) {
+    publicLoadersRef.current = {
+      profiles: createDeduplicatedLoader(
+        () => withTimeout(fetchPublicProfilesPage(24), PUBLIC_REQUEST_TIMEOUT_MS, 'Directory'),
+        PUBLIC_CACHE_TTL_MS
+      ),
+      orgs: createDeduplicatedLoader(
+        () => withTimeout(fetchOrganizationsPage(24), PUBLIC_REQUEST_TIMEOUT_MS, 'Organizations'),
+        PUBLIC_CACHE_TTL_MS
+      ),
+      posts: createDeduplicatedLoader(
+        () => withTimeout(fetchFeedPostsPage(18), PUBLIC_REQUEST_TIMEOUT_MS, 'Feed posts'),
+        PUBLIC_CACHE_TTL_MS
+      ),
+      jobs: createDeduplicatedLoader(
+        () => withTimeout(fetchJobsPage(24), PUBLIC_REQUEST_TIMEOUT_MS, 'Jobs'),
+        PUBLIC_CACHE_TTL_MS
+      ),
+      settings: createDeduplicatedLoader(
+        () => withTimeout(fetchPlatformSettings(), PUBLIC_REQUEST_TIMEOUT_MS, 'Platform settings'),
+        PUBLIC_CACHE_TTL_MS * 2
+      ),
+    };
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const activeMessages = useMemo(
+    () => mergeMessagePages(olderMessages, liveRecentMessages),
+    [olderMessages, liveRecentMessages]
+  );
 
   useEffect(() => {
     return () => {
@@ -352,6 +484,13 @@ function HiiDoctorsApp() {
     }
   };
 
+  activeViewRef.current = activeView;
+  navigateToRef.current = navigateTo;
+  activeProfileUidRef.current = selectedProfileUid;
+  activeOrgIdRef.current = selectedOrgId;
+  publicProfilesRef.current = publicProfiles;
+  organizationsRef.current = organizations;
+
   // Seed initial history state and synchronize browser/mobile back-forward navigation
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -381,52 +520,181 @@ function HiiDoctorsApp() {
     activeView === 'terms' ||
     activeView === 'cookies';
 
-  // Lazy-load public Firestore catalogs only when entering interactive views (skip on static blogs/legal pages)
-  useEffect(() => {
-    if (isStaticContentView || publicDataLoadedRef.current) return;
-    publicDataLoadedRef.current = true;
-    testConnection();
-    let mounted = true;
-    const loadPublic = async () => {
-      setFeedLoading(true);
-      try {
-        const [profilesRes, orgsRes, postsRes, jobsRes, liveSettings] = await Promise.all([
-          fetchPublicProfilesPage(24).catch(() => ({ items: [] as PublicProfile[], cursor: null, hasMore: false })),
-          fetchOrganizationsPage(24).catch(() => ({ items: [] as Organization[], cursor: null, hasMore: false })),
-          fetchFeedPostsPage(18).catch(() => ({ items: [] as FeedPost[], cursor: null, hasMore: false })),
-          fetchJobsPage(24).catch(() => ({ items: [] as JobListing[], cursor: null, hasMore: false })),
-          fetchPlatformSettings().catch(() => null),
-        ]);
-        if (!mounted) return;
-        setPublicProfiles(mergeByKey(SEED_PROFILES, profilesRes.items, (p) => p.uid));
-        setProfilesCursor(profilesRes.cursor);
-        setProfilesHasMore(profilesRes.hasMore);
+  const loadProfilesSection = async (force = false) => {
+    const loader = publicLoadersRef.current?.profiles;
+    if (!loader) return;
+    if (!force && loader.getSnapshot().hasValue && profilesState.status === 'ready') return;
+    setProfilesState((prev) =>
+      force || prev.status !== 'ready' ? createSectionState('loading', null, prev.updatedAt) : prev
+    );
+    try {
+      const profilesRes = await loader.load({ force });
+      if (!mountedRef.current) return;
+      setPublicProfiles((prev) =>
+        mergeByKey(mergeByKey(SEED_PROFILES, prev, (p) => p.uid), profilesRes.items, (p) => p.uid)
+      );
+      setProfilesCursor(profilesRes.cursor);
+      setProfilesHasMore(profilesRes.hasMore);
+      setProfilesState(createSectionState('ready', null, Date.now()));
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setProfilesState(
+        createSectionState(
+          'error',
+          formatUserErrorMessage(err, 'Unable to load people directory right now.')
+        )
+      );
+    }
+  };
 
-        setOrganizations(mergeByKey(SEED_ORGANIZATIONS, orgsRes.items, (o) => o.orgId));
-        setOrgsCursor(orgsRes.cursor);
-        setOrgsHasMore(orgsRes.hasMore);
+  const loadOrgsSection = async (force = false) => {
+    const loader = publicLoadersRef.current?.orgs;
+    if (!loader) return;
+    if (!force && loader.getSnapshot().hasValue && orgsState.status === 'ready') return;
+    setOrgsState((prev) =>
+      force || prev.status !== 'ready' ? createSectionState('loading', null, prev.updatedAt) : prev
+    );
+    try {
+      const orgsRes = await loader.load({ force });
+      if (!mountedRef.current) return;
+      setOrganizations((prev) =>
+        mergeByKey(mergeByKey(SEED_ORGANIZATIONS, prev, (o) => o.orgId), orgsRes.items, (o) => o.orgId)
+      );
+      setOrgsCursor(orgsRes.cursor);
+      setOrgsHasMore(orgsRes.hasMore);
+      setOrgsState(createSectionState('ready', null, Date.now()));
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setOrgsState(
+        createSectionState(
+          'error',
+          formatUserErrorMessage(err, 'Unable to load organizations right now.')
+        )
+      );
+    }
+  };
 
-        const mergedPosts = mergeByKey(SEED_POSTS, postsRes.items, (p) => p.postId).sort(
+  const loadPostsSection = async (force = false) => {
+    const loader = publicLoadersRef.current?.posts;
+    if (!loader) return;
+    if (!force && loader.getSnapshot().hasValue && postsState.status === 'ready') return;
+    setPostsState((prev) =>
+      force || prev.status !== 'ready' ? createSectionState('loading', null, prev.updatedAt) : prev
+    );
+    try {
+      const postsRes = await loader.load({ force });
+      if (!mountedRef.current) return;
+      setPosts((prev) =>
+        mergeByKey(mergeByKey(SEED_POSTS, prev, (p) => p.postId), postsRes.items, (p) => p.postId).sort(
           (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
-        );
-        setPosts(mergedPosts);
-        setPostsCursor(postsRes.cursor);
-        setPostsHasMore(postsRes.hasMore);
+        )
+      );
+      setPostsCursor(postsRes.cursor);
+      setPostsHasMore(postsRes.hasMore);
+      setPostsState(createSectionState('ready', null, Date.now()));
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setPostsState(
+        createSectionState(
+          'error',
+          formatUserErrorMessage(err, 'Unable to load latest posts right now.')
+        )
+      );
+    }
+  };
 
-        setJobs(mergeByKey(SEED_JOBS, jobsRes.items, (j) => j.jobId));
-        setJobsCursor(jobsRes.cursor);
-        setJobsHasMore(jobsRes.hasMore);
+  const loadJobsSection = async (force = false) => {
+    const loader = publicLoadersRef.current?.jobs;
+    if (!loader) return;
+    if (!force && loader.getSnapshot().hasValue && jobsState.status === 'ready') return;
+    setJobsState((prev) =>
+      force || prev.status !== 'ready' ? createSectionState('loading', null, prev.updatedAt) : prev
+    );
+    try {
+      const jobsRes = await loader.load({ force });
+      if (!mountedRef.current) return;
+      setJobs((prev) =>
+        mergeByKey(mergeByKey(SEED_JOBS, prev, (j) => j.jobId), jobsRes.items, (j) => j.jobId)
+      );
+      setJobsCursor(jobsRes.cursor);
+      setJobsHasMore(jobsRes.hasMore);
+      setJobsState(createSectionState('ready', null, Date.now()));
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setJobsState(
+        createSectionState(
+          'error',
+          formatUserErrorMessage(err, 'Unable to load job listings right now.')
+        )
+      );
+    }
+  };
 
-        if (liveSettings) setSettings(liveSettings);
-      } finally {
-        if (mounted) setFeedLoading(false);
+  const loadSettingsSection = async (force = false) => {
+    const loader = publicLoadersRef.current?.settings;
+    if (!loader) return;
+    if (!force && loader.getSnapshot().hasValue && settingsState.status === 'ready') return;
+    setSettingsState((prev) =>
+      force || prev.status !== 'ready' ? createSectionState('loading', null, prev.updatedAt) : prev
+    );
+    try {
+      const liveSettings = await loader.load({ force });
+      if (!mountedRef.current) return;
+      if (liveSettings) setSettings(liveSettings);
+      setSettingsState(createSectionState('ready', null, Date.now()));
+    } catch {
+      if (!mountedRef.current) return;
+      setSettingsState(createSectionState('error', 'Using default platform settings.'));
+    }
+  };
+
+  // Load only the public Firestore sections required for the active route, independently and in parallel.
+  // Each section updates its own UI state as soon as it resolves so a slow query never blocks other sections.
+  useEffect(() => {
+    if (isStaticContentView) return;
+    if (!testConnectionCalledRef.current) {
+      testConnectionCalledRef.current = true;
+      testConnection();
+    }
+
+    if (activeView === 'feed') {
+      void loadPostsSection();
+      void loadProfilesSection();
+      void loadOrgsSection();
+    } else if (activeView === 'network') {
+      void loadProfilesSection();
+      void loadOrgsSection();
+    } else if (activeView === 'jobs') {
+      void loadJobsSection();
+      void loadSettingsSection();
+    } else if (activeView === 'organizations' || activeView === 'org-detail') {
+      void loadOrgsSection();
+      void loadSettingsSection();
+      if (activeView === 'org-detail') {
+        void loadPostsSection();
+        void loadJobsSection();
+        void loadProfilesSection();
       }
-    };
-    loadPublic();
-    return () => {
-      mounted = false;
-    };
-  }, [isStaticContentView]);
+    } else if (activeView === 'search') {
+      void loadProfilesSection();
+      void loadOrgsSection();
+      void loadJobsSection();
+      void loadSettingsSection();
+    } else if (activeView === 'profile') {
+      void loadProfilesSection();
+      void loadPostsSection();
+    } else if (activeView === 'onboarding') {
+      void loadSettingsSection();
+    } else if (activeView === 'messages') {
+      void loadProfilesSection();
+    } else if (activeView === 'admin') {
+      void loadProfilesSection();
+      void loadOrgsSection();
+      void loadPostsSection();
+      void loadSettingsSection();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView, isStaticContentView]);
 
   // Check co-admin membership for the currently selected organization
   useEffect(() => {
@@ -450,7 +718,11 @@ function HiiDoctorsApp() {
   const loadCurrentUserProfile = async (uid: string, seq: number) => {
     setCurrentProfileStatus('loading');
     try {
-      const myProf = await fetchUserProfile(uid);
+      const myProf = await withTimeout(
+        fetchUserProfile(uid),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'Your profile'
+      );
       if (authSeqRef.current !== seq) return;
       if (myProf) {
         setCurrentProfile(myProf);
@@ -460,20 +732,65 @@ function HiiDoctorsApp() {
         if (myProf.onboardingCompleted) {
           clearPendingRole();
           setPendingRole(null);
-        } else {
-          navigateTo({ view: 'onboarding' }, { replace: true });
+          onboardingRedirectedUidRef.current = uid;
+        } else if (
+          shouldAutoRedirectToOnboarding({
+            uid,
+            activeView: activeViewRef.current,
+            alreadyRedirectedForUid: onboardingRedirectedUidRef.current,
+            profileStatus: 'loaded',
+            onboardingCompleted: false,
+          })
+        ) {
+          onboardingRedirectedUidRef.current = uid;
+          navigateToRef.current?.({ view: 'onboarding' }, { replace: true });
         }
       } else {
         setCurrentProfile(null);
         setCurrentProfileStatus('missing');
-        navigateTo({ view: 'onboarding' }, { replace: true });
+        if (
+          shouldAutoRedirectToOnboarding({
+            uid,
+            activeView: activeViewRef.current,
+            alreadyRedirectedForUid: onboardingRedirectedUidRef.current,
+            profileStatus: 'missing',
+            onboardingCompleted: false,
+          })
+        ) {
+          onboardingRedirectedUidRef.current = uid;
+          navigateToRef.current?.({ view: 'onboarding' }, { replace: true });
+        }
       }
     } catch (err) {
       if (authSeqRef.current !== seq) return;
-      // Preserve error state instead of masking transient network errors as a missing profile.
+      // Preserve error state instead of masking transient network errors or timeouts as a missing profile.
       setCurrentProfileStatus('error');
       if (import.meta.env.DEV) {
         console.warn('Error loading authenticated user profile:', err);
+      }
+    }
+  };
+
+  const loadUserConnectionsSection = async (uid: string, seq: number) => {
+    setConnectionsLoading(true);
+    setConnectionsError(null);
+    try {
+      const myConns = await withTimeout(
+        fetchUserConnections(uid),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'Connections'
+      );
+      if (authSeqRef.current !== seq) return;
+      setConnections(myConns);
+      setConnectionsError(null);
+    } catch (err) {
+      if (authSeqRef.current !== seq) return;
+      setConnectionsError(
+        formatUserErrorMessage(err, 'Unable to load connections right now.')
+      );
+    } finally {
+      if (authSeqRef.current === seq) {
+        setConnectionsLoading(false);
       }
     }
   };
@@ -489,9 +806,11 @@ function HiiDoctorsApp() {
       setCurrentProfile(null);
       setAdminAccess(DENIED_ADMIN_ACCESS);
       setConnections([]);
+      setConnectionsError(null);
       setFollows(new Set());
       setLikedPostIds(new Set());
       checkedLikeKeysRef.current.clear();
+      markedMsgNotifIdsRef.current.clear();
       setNotifications([]);
       setNotifsCursor(null);
       setNotifsHasMore(false);
@@ -499,10 +818,24 @@ function HiiDoctorsApp() {
       setReportsCursor(null);
       setReportsHasMore(false);
       setConversations([]);
-      setActiveMessages([]);
+      setConversationsError(null);
+      setLiveRecentMessages([]);
+      setOlderMessages([]);
+      setMessagesCursor(null);
+      setMessagesHasMore(false);
+      setMessagesLoading(false);
+      setMessagesError(null);
+      setTargetProfileLoading(false);
+      setTargetProfileError(null);
+      setTargetOrgLoading(false);
+      setTargetOrgError(null);
+      hasOlderMessagesLoadedRef.current = false;
+      onboardingRedirectedUidRef.current = null;
       setIsActiveOrgAdmin(false);
       inFlightProfileUidsRef.current.clear();
       missingProfileUidsRef.current.clear();
+      inFlightOrgIdsRef.current.clear();
+      missingOrgIdsRef.current.clear();
 
       if (!user) {
         setCurrentProfileStatus('idle');
@@ -513,28 +846,29 @@ function HiiDoctorsApp() {
         return;
       }
 
-      // 1) Fetch own profile independently so the profile header & editor resolve in 1 fast read
-      //    without waiting on slower secondary collections (connections, follows, notifications, admins).
+      // 1) Fetch own profile independently so the profile header & editor resolve in 1 fast read.
       void loadCurrentUserProfile(user.uid, seq);
 
-      // 2) Fetch secondary account data concurrently in the background.
-      setConnectionsLoading(true);
-      Promise.all([
-        fetchUserConnections(user.uid).catch(() => [] as ConnectionRecord[]),
-        fetchUserFollows(user.uid).catch(() => [] as string[]),
-        fetchNotificationsPage(user.uid, 25).catch(() => ({
-          items: [] as AppNotification[],
-          cursor: null,
-          hasMore: false,
-        })),
-        fetchAdminAccess(user.uid).catch(() => DENIED_ADMIN_ACCESS),
-      ])
-        .then(async ([myConns, myFollows, myNotifsRes, myAdmin]) => {
+      // 2) Fetch connections independently so Network, Search, Profile, and Messaging never wait on notifications.
+      void loadUserConnectionsSection(user.uid, seq);
+
+      // 3) Fetch follows, notifications, and admin access independently in parallel.
+      void withTimeout(fetchUserFollows(user.uid), PUBLIC_REQUEST_TIMEOUT_MS, 'Follows')
+        .then((myFollows) => {
           if (authSeqRef.current !== seq) return;
-          setAdminAccess(myAdmin);
-          setConnections(myConns);
-          setConnectionsLoading(false);
           setFollows(new Set(myFollows));
+        })
+        .catch(() => {
+          // Non-blocking secondary preference list.
+        });
+
+      void withTimeout(
+        fetchNotificationsPage(user.uid, 25),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'Notifications'
+      )
+        .then((myNotifsRes) => {
+          if (authSeqRef.current !== seq) return;
           setNotifications(
             [...myNotifsRes.items].sort(
               (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
@@ -542,8 +876,21 @@ function HiiDoctorsApp() {
           );
           setNotifsCursor(myNotifsRes.cursor);
           setNotifsHasMore(myNotifsRes.hasMore);
+        })
+        .catch(() => {
+          // Non-blocking secondary notification feed.
+        });
+
+      void withTimeout(fetchAdminAccess(user.uid), PUBLIC_REQUEST_TIMEOUT_MS, 'Admin access')
+        .then(async (myAdmin) => {
+          if (authSeqRef.current !== seq) return;
+          setAdminAccess(myAdmin);
           if (myAdmin.isAdmin || myAdmin.isModerator) {
-            const reportsRes = await fetchAdminReportsPage(30).catch(() => ({
+            const reportsRes = await withTimeout(
+              fetchAdminReportsPage(30),
+              PUBLIC_REQUEST_TIMEOUT_MS,
+              'Moderation reports'
+            ).catch(() => ({
               items: [] as ModerationReport[],
               cursor: null,
               hasMore: false,
@@ -558,65 +905,127 @@ function HiiDoctorsApp() {
             setReportsHasMore(false);
           }
         })
-        .catch((err) => {
+        .catch(() => {
           if (authSeqRef.current !== seq) return;
-          setConnectionsLoading(false);
-          if (import.meta.env.DEV) {
-            console.warn('Error loading authenticated user data:', err);
-          }
+          setAdminAccess(DENIED_ADMIN_ACCESS);
         });
     });
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Deduplicated on-demand fetch when opening a direct link to another user's profile not in the first page.
-  // Own profile reuses currentProfile directly (zero duplicate reads).
+  // Race-safe, timeout-bounded on-demand fetch for deep-linked member profiles not in page 1.
+  // Deliberately excludes publicProfiles from dependencies so catalog hydration never cancels an
+  // in-flight fetch and leaves targetProfileLoading permanently stuck at true.
   useEffect(() => {
     if (activeView !== 'profile' || !selectedProfileUid) {
       setTargetProfileLoading(false);
+      setTargetProfileError(null);
       return;
     }
     if (currentUser && selectedProfileUid === currentUser.uid) {
       setTargetProfileLoading(false);
+      setTargetProfileError(null);
       return;
     }
-    if (publicProfiles.some((p) => p.uid === selectedProfileUid)) {
+    if (publicProfilesRef.current.some((p) => p.uid === selectedProfileUid)) {
       setTargetProfileLoading(false);
+      setTargetProfileError(null);
       return;
     }
-    if (
-      inFlightProfileUidsRef.current.has(selectedProfileUid) ||
-      missingProfileUidsRef.current.has(selectedProfileUid)
-    ) {
+    if (missingProfileUidsRef.current.has(selectedProfileUid)) {
+      setTargetProfileLoading(false);
+      setTargetProfileError(null);
+      return;
+    }
+    if (inFlightProfileUidsRef.current.has(selectedProfileUid)) {
+      setTargetProfileLoading(true);
       return;
     }
 
     const uidToFetch = selectedProfileUid;
     inFlightProfileUidsRef.current.add(uidToFetch);
     setTargetProfileLoading(true);
-    let cancelled = false;
+    setTargetProfileError(null);
 
-    fetchUserProfile(uidToFetch)
+    withTimeout(fetchUserProfile(uidToFetch), PUBLIC_REQUEST_TIMEOUT_MS, 'Member profile')
       .then((prof) => {
         if (prof) {
           setPublicProfiles((prev) => mergeByKey(prev, [prof], (p) => p.uid));
+          if (activeProfileUidRef.current === uidToFetch) {
+            setTargetProfileError(null);
+          }
         } else {
           missingProfileUidsRef.current.add(uidToFetch);
         }
       })
-      .catch(() => {
-        // Keep silent; UI shows retry/not-found fallback cleanly.
+      .catch((err) => {
+        if (activeProfileUidRef.current === uidToFetch) {
+          setTargetProfileError(
+            formatUserErrorMessage(err, 'Unable to load this profile right now.')
+          );
+        }
       })
       .finally(() => {
         inFlightProfileUidsRef.current.delete(uidToFetch);
-        if (!cancelled) setTargetProfileLoading(false);
+        if (mountedRef.current && activeProfileUidRef.current === uidToFetch) {
+          setTargetProfileLoading(false);
+        }
       });
+  }, [activeView, selectedProfileUid, currentUser, targetProfileRetryNonce]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [activeView, selectedProfileUid, currentUser, publicProfiles]);
+  // Race-safe, timeout-bounded on-demand fetch for deep-linked organizations not in page 1.
+  useEffect(() => {
+    if (activeView !== 'org-detail' || !selectedOrgId) {
+      setTargetOrgLoading(false);
+      setTargetOrgError(null);
+      return;
+    }
+    if (organizationsRef.current.some((o) => o.orgId === selectedOrgId)) {
+      setTargetOrgLoading(false);
+      setTargetOrgError(null);
+      return;
+    }
+    if (selectedOrgId.startsWith('seed_') || missingOrgIdsRef.current.has(selectedOrgId)) {
+      setTargetOrgLoading(false);
+      setTargetOrgError(null);
+      return;
+    }
+    if (inFlightOrgIdsRef.current.has(selectedOrgId)) {
+      setTargetOrgLoading(true);
+      return;
+    }
+
+    const orgIdToFetch = selectedOrgId;
+    inFlightOrgIdsRef.current.add(orgIdToFetch);
+    setTargetOrgLoading(true);
+    setTargetOrgError(null);
+
+    withTimeout(fetchOrganizationById(orgIdToFetch), PUBLIC_REQUEST_TIMEOUT_MS, 'Organization')
+      .then((org) => {
+        if (org) {
+          setOrganizations((prev) => mergeByKey(prev, [org], (o) => o.orgId));
+          if (activeOrgIdRef.current === orgIdToFetch) {
+            setTargetOrgError(null);
+          }
+        } else {
+          missingOrgIdsRef.current.add(orgIdToFetch);
+        }
+      })
+      .catch((err) => {
+        if (activeOrgIdRef.current === orgIdToFetch) {
+          setTargetOrgError(
+            formatUserErrorMessage(err, 'Unable to load this organization right now.')
+          );
+        }
+      })
+      .finally(() => {
+        inFlightOrgIdsRef.current.delete(orgIdToFetch);
+        if (mountedRef.current && activeOrgIdRef.current === orgIdToFetch) {
+          setTargetOrgLoading(false);
+        }
+      });
+  }, [activeView, selectedOrgId, targetOrgRetryNonce]);
 
   // Hydrate true liked-post state from Firestore so refresh/other devices stay in sync
   useEffect(() => {
@@ -667,17 +1076,29 @@ function HiiDoctorsApp() {
     };
   }, []);
 
-  // Real-time conversations subscription for signed-in user
+  // Real-time conversations subscription for signed-in user with explicit error reporting
   useEffect(() => {
     if (!currentUser?.uid) {
       setConversations([]);
+      setConversationsError(null);
       return;
     }
-    const unsub = subscribeUserConversations(currentUser.uid, (list) => {
-      setConversations(list);
-    });
+    setConversationsError(null);
+    const uid = currentUser.uid;
+    const unsub = subscribeUserConversations(
+      uid,
+      (list) => {
+        setConversations(list);
+        setConversationsError(null);
+      },
+      (err) => {
+        setConversationsError(
+          formatUserErrorMessage(err, 'Unable to load conversations right now.')
+        );
+      }
+    );
     return unsub;
-  }, [currentUser?.uid]);
+  }, [currentUser?.uid, conversationsRetryNonce]);
 
   const activeConversationId = useMemo(() => {
     if (!currentUser?.uid || !activeRecipientUid) return null;
@@ -689,31 +1110,122 @@ function HiiDoctorsApp() {
     return conversations.some((c) => c.conversationId === activeConversationId);
   }, [activeConversationId, conversations]);
 
-  // Real-time message thread subscription for active recipient (stable dependency avoids resubscribing on every inbox update)
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  // Reset pagination/error state whenever the selected conversation changes.
+  useEffect(() => {
+    setLiveRecentMessages([]);
+    setOlderMessages([]);
+    setMessagesCursor(null);
+    setMessagesHasMore(false);
+    setMessagesLoadingOlder(false);
+    setMessagesError(null);
+    hasOlderMessagesLoadedRef.current = false;
+  }, [activeConversationId]);
+
+  // Real-time recent-messages window for active recipient (newest-first query reversed for display)
+  // with a watchdog so a silently stalled Firestore stream cannot leave the thread loading forever.
   useEffect(() => {
     if (!currentUser?.uid || !activeConversationId || !hasActiveConversation) {
-      setActiveMessages([]);
+      setMessagesLoading(false);
       return;
     }
-    const unsub = subscribeConversationMessages(activeConversationId, (msgs) => {
-      setActiveMessages(msgs);
-    });
-    return unsub;
-  }, [currentUser?.uid, activeConversationId, hasActiveConversation]);
+    setMessagesLoading(true);
+    setMessagesError(null);
+    const convId = activeConversationId;
+    let settled = false;
+    const watchdogId = window.setTimeout(() => {
+      if (!settled && activeConversationIdRef.current === convId) {
+        setMessagesLoading(false);
+        setMessagesError('Messages took too long to load. Check your connection and retry.');
+      }
+    }, PUBLIC_REQUEST_TIMEOUT_MS);
+
+    const unsub = subscribeConversationMessages(
+      convId,
+      (update: MessageWindowUpdate) => {
+        if (activeConversationIdRef.current !== convId) return;
+        settled = true;
+        window.clearTimeout(watchdogId);
+        setLiveRecentMessages(update.items);
+        if (!hasOlderMessagesLoadedRef.current) {
+          setMessagesCursor(update.oldestCursor);
+          setMessagesHasMore(update.hasMore);
+        }
+        setMessagesLoading(false);
+        setMessagesError(null);
+      },
+      (err) => {
+        if (activeConversationIdRef.current !== convId) return;
+        settled = true;
+        window.clearTimeout(watchdogId);
+        setMessagesLoading(false);
+        setMessagesError(formatUserErrorMessage(err, 'Unable to load messages right now.'));
+      },
+      MESSAGE_PAGE_SIZE
+    );
+    return () => {
+      settled = true;
+      window.clearTimeout(watchdogId);
+      unsub();
+    };
+  }, [currentUser?.uid, activeConversationId, hasActiveConversation, messagesRetryNonce]);
+
+  const handleLoadOlderMessages = async () => {
+    if (
+      !activeConversationId ||
+      !messagesCursor ||
+      !messagesHasMore ||
+      messagesLoadingOlder
+    ) {
+      return;
+    }
+    const convId = activeConversationId;
+    setMessagesLoadingOlder(true);
+    setMessagesError(null);
+    try {
+      const res = await withTimeout(
+        fetchOlderConversationMessages(convId, messagesCursor, MESSAGE_PAGE_SIZE),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'Older messages'
+      );
+      if (activeConversationIdRef.current !== convId) return;
+      hasOlderMessagesLoadedRef.current = true;
+      setOlderMessages((prev) => mergeMessagePages(res.items, prev));
+      setMessagesCursor(res.oldestCursor);
+      setMessagesHasMore(res.hasMore);
+    } catch (err) {
+      if (activeConversationIdRef.current !== convId) return;
+      showToast(formatUserErrorMessage(err, 'Unable to load older messages.'));
+    } finally {
+      if (activeConversationIdRef.current === convId) {
+        setMessagesLoadingOlder(false);
+      }
+    }
+  };
 
   // Mark unread message notifications from the active peer as read when opening a chat thread
   useEffect(() => {
     if (activeView !== 'messages' || !activeRecipientUid || !currentUser?.uid) return;
     const unreadFromPeer = notifications.filter(
-      (n) => !n.isRead && n.type === 'message' && n.actorUid === activeRecipientUid
+      (n) =>
+        !n.isRead &&
+        n.type === 'message' &&
+        n.actorUid === activeRecipientUid &&
+        !markedMsgNotifIdsRef.current.has(n.notifId)
     );
     if (unreadFromPeer.length === 0) return;
     const ids = new Set(unreadFromPeer.map((n) => n.notifId));
+    for (const id of ids) markedMsgNotifIdsRef.current.add(id);
     setNotifications((prev) =>
       prev.map((n) => (ids.has(n.notifId) ? { ...n, isRead: true } : n))
     );
     for (const n of unreadFromPeer) {
-      markNotificationRead(n.notifId).catch(() => {});
+      markNotificationRead(n.notifId).catch(() => {
+        markedMsgNotifIdsRef.current.delete(n.notifId);
+      });
     }
   }, [activeView, activeRecipientUid, currentUser?.uid, notifications]);
 
@@ -829,7 +1341,11 @@ function HiiDoctorsApp() {
       return;
     }
     if (view === 'messages') {
-      navigateTo({ view: 'messages', recipientUid: activeRecipientUid });
+      const nextRecipient = resolveMessagesTabRecipient({
+        currentView: activeView,
+        activeRecipientUid,
+      });
+      navigateTo({ view: 'messages', recipientUid: nextRecipient });
       return;
     }
     if (view === 'blogs') {
@@ -895,7 +1411,7 @@ function HiiDoctorsApp() {
       conversationExists,
     });
     setConversations((prev) => mergeByKey(prev, [conversation], (c) => c.conversationId));
-    setActiveMessages((prev) => mergeByKey(prev, [message], (m) => m.messageId));
+    setLiveRecentMessages((prev) => mergeByKey(prev, [message], (m) => m.messageId));
   };
 
   const handleSelectBlogSlug = (slug: string | null) => {
@@ -944,7 +1460,11 @@ function HiiDoctorsApp() {
     if (!postsHasMore || postsLoadingMore || !postsCursor) return;
     setPostsLoadingMore(true);
     try {
-      const res = await fetchFeedPostsPage(18, postsCursor);
+      const res = await withTimeout(
+        fetchFeedPostsPage(18, postsCursor),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'More posts'
+      );
       setPosts((prev) =>
         mergeByKey(prev, res.items, (p) => p.postId).sort(
           (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
@@ -963,7 +1483,11 @@ function HiiDoctorsApp() {
     if (!profilesHasMore || profilesLoadingMore || !profilesCursor) return;
     setProfilesLoadingMore(true);
     try {
-      const res = await fetchPublicProfilesPage(24, profilesCursor);
+      const res = await withTimeout(
+        fetchPublicProfilesPage(24, profilesCursor),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'More profiles'
+      );
       setPublicProfiles((prev) => mergeByKey(prev, res.items, (p) => p.uid));
       setProfilesCursor(res.cursor);
       setProfilesHasMore(res.hasMore);
@@ -978,7 +1502,11 @@ function HiiDoctorsApp() {
     if (!orgsHasMore || orgsLoadingMore || !orgsCursor) return;
     setOrgsLoadingMore(true);
     try {
-      const res = await fetchOrganizationsPage(24, orgsCursor);
+      const res = await withTimeout(
+        fetchOrganizationsPage(24, orgsCursor),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'More organizations'
+      );
       setOrganizations((prev) => mergeByKey(prev, res.items, (o) => o.orgId));
       setOrgsCursor(res.cursor);
       setOrgsHasMore(res.hasMore);
@@ -993,7 +1521,11 @@ function HiiDoctorsApp() {
     if (!jobsHasMore || jobsLoadingMore || !jobsCursor) return;
     setJobsLoadingMore(true);
     try {
-      const res = await fetchJobsPage(24, jobsCursor);
+      const res = await withTimeout(
+        fetchJobsPage(24, jobsCursor),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'More jobs'
+      );
       setJobs((prev) => mergeByKey(prev, res.items, (j) => j.jobId));
       setJobsCursor(res.cursor);
       setJobsHasMore(res.hasMore);
@@ -1008,7 +1540,11 @@ function HiiDoctorsApp() {
     if (!currentUser?.uid || !notifsHasMore || notifsLoadingMore || !notifsCursor) return;
     setNotifsLoadingMore(true);
     try {
-      const res = await fetchNotificationsPage(currentUser.uid, 25, notifsCursor);
+      const res = await withTimeout(
+        fetchNotificationsPage(currentUser.uid, 25, notifsCursor),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'More notifications'
+      );
       setNotifications((prev) =>
         mergeByKey(prev, res.items, (n) => n.notifId).sort(
           (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
@@ -1027,7 +1563,11 @@ function HiiDoctorsApp() {
     if (!reportsHasMore || reportsLoadingMore || !reportsCursor) return;
     setReportsLoadingMore(true);
     try {
-      const res = await fetchAdminReportsPage(30, reportsCursor);
+      const res = await withTimeout(
+        fetchAdminReportsPage(30, reportsCursor),
+        PUBLIC_REQUEST_TIMEOUT_MS,
+        'More reports'
+      );
       setReports((prev) => mergeByKey(prev, res.items, (r) => r.reportId));
       setReportsCursor(res.cursor);
       setReportsHasMore(res.hasMore);
@@ -1726,28 +2266,26 @@ function HiiDoctorsApp() {
   }, [selectedOrgId, organizations]);
 
   const isMobileThreadRoute = activeView === 'messages' && Boolean(currentUser && activeRecipientUid);
+  const showMobileBottomNav = shouldShowMobileBottomNav({
+    isMobileThreadActive: isMobileThreadRoute,
+  });
 
-  const isPublicInstantView =
-    activeView === 'feed' ||
-    activeView === 'profile' ||
-    activeView === 'onboarding' ||
-    activeView === 'blogs' ||
-    activeView === 'privacy' ||
-    activeView === 'terms' ||
-    activeView === 'cookies';
-
-  if (!authReady && !isPublicInstantView) {
-    return (
-      <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center">
-        <p className="text-sm text-[#64748B]">Loading HIIDOCTORS...</p>
-      </div>
-    );
-  }
+  const handleRetryFeed = () => {
+    void loadPostsSection(true);
+    if (profilesState.status === 'error') void loadProfilesSection(true);
+    if (orgsState.status === 'error') void loadOrgsSection(true);
+  };
 
   return (
     <div
       className={`min-h-screen flex flex-col bg-[#F4F7FB] text-[#0F172A] ${
-        cookieBannerVisible ? 'pb-24 sm:pb-14' : ''
+        showMobileBottomNav
+          ? cookieBannerVisible
+            ? 'pb-[calc(10rem+env(safe-area-inset-bottom))] lg:pb-14'
+            : 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0'
+          : cookieBannerVisible
+            ? 'pb-24 sm:pb-14'
+            : ''
       }`}
     >
       <TopNav
@@ -1798,13 +2336,12 @@ function HiiDoctorsApp() {
       )}
 
       <div className="flex-1">
-      <Suspense
-        fallback={
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
-            Loading view...
-          </div>
-        }
+      <ErrorBoundary
+        variant="inline"
+        resetKey={`${activeView}:${selectedProfileUid ?? ''}:${selectedOrgId ?? ''}:${activeRecipientUid ?? ''}:${selectedBlogSlug ?? ''}`}
+        onNavigateHome={() => navigateTo({ view: 'feed' })}
       >
+      <Suspense fallback={<RouteSkeleton view={activeView} />}>
 
       {activeView === 'onboarding' && !authReady && (
         <div
@@ -1937,7 +2474,9 @@ function HiiDoctorsApp() {
           unreadNotifications={unreadNotifications}
           connectionsCount={acceptedConnectionsCount}
           connectionsLoading={connectionsLoading}
-          loading={feedLoading}
+          loading={postsState.status === 'loading'}
+          feedError={postsState.status === 'error' ? postsState.error : null}
+          onRetryFeed={handleRetryFeed}
           hasMorePosts={postsHasMore}
           loadingMorePosts={postsLoadingMore}
           onLoadMorePosts={handleLoadMorePosts}
@@ -1968,6 +2507,22 @@ function HiiDoctorsApp() {
           allProfiles={publicProfiles}
           connections={connections}
           connectionsLoading={connectionsLoading}
+          connectionsError={connectionsError}
+          onRetryConnections={
+            currentUser ? () => void loadUserConnectionsSection(currentUser.uid, authSeqRef.current) : undefined
+          }
+          profilesLoading={profilesState.status === 'loading'}
+          profilesError={profilesState.status === 'error' ? profilesState.error : null}
+          onRetryProfiles={() => void loadProfilesSection(true)}
+          hasMoreProfiles={profilesHasMore}
+          loadingMoreProfiles={profilesLoadingMore}
+          onLoadMoreProfiles={handleLoadMoreProfiles}
+          orgsLoading={orgsState.status === 'loading'}
+          orgsError={orgsState.status === 'error' ? orgsState.error : null}
+          onRetryOrgs={() => void loadOrgsSection(true)}
+          hasMoreOrgs={orgsHasMore}
+          loadingMoreOrgs={orgsLoadingMore}
+          onLoadMoreOrgs={handleLoadMoreOrgs}
           suggestedProfiles={suggestedProfiles}
           organizations={organizations}
           followedOrgIds={followedOrgIds}
@@ -2036,9 +2591,51 @@ function HiiDoctorsApp() {
         />
       )}
 
-      {activeView === 'org-detail' && !activeOrg && (
-        <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
-          {feedLoading ? 'Loading organization...' : (
+      {activeView === 'org-detail' && !activeOrg && (() => {
+        const orgDetailError =
+          targetOrgError || (orgsState.status === 'error' ? orgsState.error : null);
+        const showOrgSkeleton = shouldShowTargetDetailSkeleton({
+          hasItem: false,
+          isLoadingItem: targetOrgLoading,
+          sectionStatus: orgsState.status,
+          hasError: Boolean(orgDetailError),
+        });
+        if (showOrgSkeleton) {
+          return <RouteSkeleton view="org-detail" />;
+        }
+        if (orgDetailError) {
+          return (
+            <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+              <h1 className="font-display text-xl font-bold text-[#0F172A]">
+                Unable to load organization
+              </h1>
+              <p className="text-sm text-[#64748B]">{orgDetailError}</p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedOrgId) missingOrgIdsRef.current.delete(selectedOrgId);
+                    setTargetOrgError(null);
+                    setTargetOrgRetryNonce((n) => n + 1);
+                    void loadOrgsSection(true);
+                  }}
+                  className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ view: 'organizations' })}
+                  className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] text-[#334155] text-sm font-medium hover:bg-[#F4F7FB] cursor-pointer"
+                >
+                  Browse Organizations
+                </button>
+              </div>
+            </main>
+          );
+        }
+        return (
+          <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
             <div className="space-y-3">
               <p>Organization not found.</p>
               <button
@@ -2049,9 +2646,9 @@ function HiiDoctorsApp() {
                 Browse Organizations
               </button>
             </div>
-          )}
-        </main>
-      )}
+          </main>
+        );
+      })()}
 
       {activeView === 'org-detail' && activeOrg && (
         <OrganizationDetailView
@@ -2093,6 +2690,9 @@ function HiiDoctorsApp() {
         <JobsView
           jobs={jobs}
           settings={settings}
+          loading={jobsState.status === 'loading'}
+          error={jobsState.status === 'error' ? jobsState.error : null}
+          onRetry={() => void loadJobsSection(true)}
           hasMore={jobsHasMore}
           loadingMore={jobsLoadingMore}
           onLoadMore={handleLoadMoreJobs}
@@ -2110,8 +2710,16 @@ function HiiDoctorsApp() {
           connections={connections}
           connectionsLoading={connectionsLoading}
           conversations={conversations}
+          conversationsError={conversationsError}
+          onRetryConversations={() => setConversationsRetryNonce((n) => n + 1)}
           activeRecipientUid={activeRecipientUid}
           messages={activeMessages}
+          messagesLoading={messagesLoading}
+          messagesError={messagesError}
+          onRetryMessages={() => setMessagesRetryNonce((n) => n + 1)}
+          hasOlderMessages={messagesHasMore}
+          loadingOlderMessages={messagesLoadingOlder}
+          onLoadOlderMessages={() => void handleLoadOlderMessages()}
           onSelectRecipient={handleSelectRecipient}
           onSendMessage={handleSendMessage}
           onConnect={handleConnect}
@@ -2134,15 +2742,21 @@ function HiiDoctorsApp() {
         const isViewingOwn = Boolean(
           currentUser && (!selectedProfileUid || selectedProfileUid === currentUser.uid)
         );
-        const showSkeleton = shouldShowProfileSkeleton({
-          hasActiveProfile: false,
-          authReady,
-          isLoadingOwnProfile:
-            isViewingOwn &&
-            (currentProfileStatus === 'idle' || currentProfileStatus === 'loading'),
-          isLoadingTargetProfile: targetProfileLoading,
-          feedLoading,
-        });
+        const hasOwnProfileError = isViewingOwn && currentProfileStatus === 'error';
+        const isOwnProfileMissing = isViewingOwn && currentProfileStatus === 'missing';
+        const showSkeleton =
+          !hasOwnProfileError &&
+          !isOwnProfileMissing &&
+          !targetProfileError &&
+          shouldShowProfileSkeleton({
+            hasActiveProfile: false,
+            authReady,
+            isLoadingOwnProfile:
+              isViewingOwn &&
+              (currentProfileStatus === 'idle' || currentProfileStatus === 'loading'),
+            isLoadingTargetProfile: targetProfileLoading,
+            feedLoading: !isViewingOwn && (profilesState.status === 'idle' || profilesState.status === 'loading'),
+          });
         if (showSkeleton) {
           return (
             <main
@@ -2172,6 +2786,94 @@ function HiiDoctorsApp() {
                 <div className="h-4 w-full rounded bg-[#EEF3F8]" />
                 <div className="h-4 w-4/5 rounded bg-[#EEF3F8]" />
               </section>
+            </main>
+          );
+        }
+        if (hasOwnProfileError) {
+          return (
+            <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+              <h1 className="font-display text-xl font-bold text-[#0F172A]">
+                Unable to load your profile
+              </h1>
+              <p className="text-sm text-[#64748B]">
+                Please check your connection and retry. Your saved profile was not modified.
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void loadCurrentUserProfile(currentUser!.uid, authSeqRef.current)}
+                  className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ view: 'feed' })}
+                  className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] text-[#334155] text-sm font-medium hover:bg-[#F4F7FB] cursor-pointer"
+                >
+                  Back to Feed
+                </button>
+              </div>
+            </main>
+          );
+        }
+        if (isOwnProfileMissing) {
+          return (
+            <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+              <h1 className="font-display text-xl font-bold text-[#0F172A]">
+                Finish setting up your profile
+              </h1>
+              <p className="text-sm text-[#64748B]">
+                Your account is signed in, but your profile details have not been saved yet.
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ view: 'onboarding' })}
+                  className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+                >
+                  Complete Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ view: 'feed' })}
+                  className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] text-[#334155] text-sm font-medium hover:bg-[#F4F7FB] cursor-pointer"
+                >
+                  Back to Feed
+                </button>
+              </div>
+            </main>
+          );
+        }
+        if (targetProfileError && !isViewingOwn) {
+          return (
+            <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+              <h1 className="font-display text-xl font-bold text-[#0F172A]">
+                Unable to load profile
+              </h1>
+              <p className="text-sm text-[#64748B]">{targetProfileError}</p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedProfileUid) {
+                      missingProfileUidsRef.current.delete(selectedProfileUid);
+                    }
+                    setTargetProfileError(null);
+                    setTargetProfileRetryNonce((n) => n + 1);
+                  }}
+                  className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ view: 'network' })}
+                  className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] text-[#334155] text-sm font-medium hover:bg-[#F4F7FB] cursor-pointer"
+                >
+                  Browse Network
+                </button>
+              </div>
             </main>
           );
         }
@@ -2316,6 +3018,7 @@ function HiiDoctorsApp() {
       )}
 
       </Suspense>
+      </ErrorBoundary>
       </div>
 
       <div className={isMobileThreadRoute ? 'hidden md:block' : ''}>
@@ -2332,6 +3035,16 @@ function HiiDoctorsApp() {
           onNavigate={handleNavigate}
         />
       </div>
+
+      {showMobileBottomNav && (
+        <MobileBottomNav
+          activeView={activeView}
+          isSignedIn={Boolean(currentUser)}
+          profile={currentProfile}
+          unreadMessages={unreadMessages}
+          onNavigate={handleNavigate}
+        />
+      )}
 
       {reportTarget && (
         <ReportModal
@@ -2358,8 +3071,14 @@ function HiiDoctorsApp() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed right-5 z-50 px-4 py-2.5 rounded-lg bg-[#0F172A] text-white text-sm shadow-lg ${
-            cookieBannerVisible ? 'bottom-28 sm:bottom-16' : 'bottom-5'
+          className={`fixed right-4 lg:right-5 z-50 px-4 py-2.5 rounded-lg bg-[#0F172A] text-white text-sm shadow-lg max-w-[calc(100vw-2rem)] ${
+            showMobileBottomNav
+              ? cookieBannerVisible
+                ? 'bottom-[calc(10.5rem+env(safe-area-inset-bottom))] lg:bottom-16'
+                : 'bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:bottom-5'
+              : cookieBannerVisible
+                ? 'bottom-28 sm:bottom-16'
+                : 'bottom-5'
           }`}
         >
           {toast}

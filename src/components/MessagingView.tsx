@@ -26,8 +26,16 @@ interface MessagingViewProps {
   connections: ConnectionRecord[];
   connectionsLoading: boolean;
   conversations: Conversation[];
+  conversationsError?: string | null;
+  onRetryConversations?: () => void;
   activeRecipientUid: string | null;
   messages: DirectMessage[];
+  messagesLoading?: boolean;
+  messagesError?: string | null;
+  onRetryMessages?: () => void;
+  hasOlderMessages?: boolean;
+  loadingOlderMessages?: boolean;
+  onLoadOlderMessages?: () => void;
   onSelectRecipient: (recipientUid: string | null) => void;
   onSendMessage: (recipientUid: string, content: string, conversationExists: boolean) => Promise<void>;
   onConnect: (targetUid: string) => void;
@@ -46,8 +54,16 @@ export function MessagingView({
   connections,
   connectionsLoading,
   conversations,
+  conversationsError = null,
+  onRetryConversations,
   activeRecipientUid,
   messages,
+  messagesLoading = false,
+  messagesError = null,
+  onRetryMessages,
+  hasOlderMessages = false,
+  loadingOlderMessages = false,
+  onLoadOlderMessages,
   onSelectRecipient,
   onSendMessage,
   onConnect,
@@ -65,6 +81,7 @@ export function MessagingView({
   const threadSectionRef = useRef<HTMLElement | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
+  const prevScrollHeightRef = useRef<number | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1024 : window.innerWidth
   );
@@ -180,12 +197,19 @@ export function MessagingView({
   }, [mobileThreadActive]);
 
   useEffect(() => {
-    if (!messageListRef.current) {
+    const el = messageListRef.current;
+    if (!el) {
       endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
       return;
     }
+    if (prevScrollHeightRef.current !== null) {
+      const delta = el.scrollHeight - prevScrollHeightRef.current;
+      el.scrollTop = Math.max(0, el.scrollTop + delta);
+      prevScrollHeightRef.current = null;
+      return;
+    }
     if (isNearBottomRef.current) {
-      messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
+      el.scrollTop = el.scrollHeight;
     }
   }, [messages.length, activeRecipientUid]);
 
@@ -237,7 +261,7 @@ export function MessagingView({
         className={`bg-white grid grid-cols-1 md:grid-cols-12 md:h-[calc(100dvh-112px)] md:min-h-[520px] md:max-h-[820px] ${
           activeRecipientUid
             ? 'md:border md:border-[#DCE4EE] md:rounded-2xl md:overflow-hidden'
-            : 'border border-[#DCE4EE] rounded-2xl overflow-hidden h-[calc(100dvh-100px)] min-h-[360px] max-h-[820px]'
+            : 'border border-[#DCE4EE] rounded-2xl overflow-hidden h-[calc(100dvh-152px-env(safe-area-inset-bottom))] min-h-[340px] max-h-[820px]'
         }`}
       >
         {/* Left Pane: Inbox & Directory Picker */}
@@ -275,6 +299,23 @@ export function MessagingView({
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-[#EEF3F8]">
+            {conversationsError && (
+              <div
+                role="alert"
+                className="m-3 p-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B] flex flex-col gap-2"
+              >
+                <p>{conversationsError}</p>
+                {onRetryConversations && (
+                  <button
+                    type="button"
+                    onClick={onRetryConversations}
+                    className="self-start px-3 py-1 rounded bg-white border border-[#FCA5A5] text-[#991B1B] font-medium hover:bg-[#FEE2E2] cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
             {showNewPicker ? (
               connectionsLoading ? (
                 <p className="p-6 text-sm text-[#64748B] text-center">Loading connections...</p>
@@ -474,13 +515,65 @@ export function MessagingView({
                 }}
                 className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 sm:px-5 py-3.5 sm:py-4 space-y-3 bg-[#F8FAFC]"
               >
-                {messages.length === 0 ? (
-                  <div className="py-10 text-center text-sm text-[#64748B]">
-                    Start the conversation with{' '}
-                    <span className="font-medium text-[#0F172A]">
-                      {activePeer?.name || 'this member'}
-                    </span>
-                    . Keep messages respectful and avoid sharing confidential patient details.
+                {messagesError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B] flex items-center justify-between gap-3"
+                  >
+                    <span>{messagesError}</span>
+                    {onRetryMessages && (
+                      <button
+                        type="button"
+                        onClick={onRetryMessages}
+                        className="px-2.5 py-1 rounded bg-white border border-[#FCA5A5] font-semibold hover:bg-[#FEE2E2] cursor-pointer shrink-0"
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {hasOlderMessages && onLoadOlderMessages && messages.length > 0 && (
+                  <div className="flex justify-center pb-1">
+                    <button
+                      type="button"
+                      disabled={loadingOlderMessages}
+                      onClick={() => {
+                        if (messageListRef.current) {
+                          prevScrollHeightRef.current = messageListRef.current.scrollHeight;
+                          isNearBottomRef.current = false;
+                        }
+                        onLoadOlderMessages();
+                      }}
+                      className="px-3.5 py-1.5 rounded-full border border-[#CBD5E1] bg-white text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                    >
+                      {loadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
+                    </button>
+                  </div>
+                )}
+
+                {messagesLoading && messages.length === 0 ? (
+                  <div className="space-y-3 animate-pulse py-2" aria-busy="true" aria-label="Loading messages">
+                    <div className="flex justify-start">
+                      <div className="h-10 w-48 rounded-2xl bg-[#E2EBF6]" />
+                    </div>
+                    <div className="flex justify-end">
+                      <div className="h-10 w-44 rounded-2xl bg-[#C7DCF9]" />
+                    </div>
+                    <div className="flex justify-start">
+                      <div className="h-12 w-56 rounded-2xl bg-[#E2EBF6]" />
+                    </div>
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className="py-10 px-4 text-center space-y-2">
+                    <p className="text-sm font-medium text-[#0F172A]">No messages yet</p>
+                    <p className="text-xs sm:text-sm text-[#64748B] max-w-sm mx-auto leading-relaxed">
+                      Start the conversation with{' '}
+                      <span className="font-medium text-[#0F172A]">
+                        {activePeer?.name || 'this member'}
+                      </span>
+                      . Keep messages respectful and avoid sharing confidential patient details.
+                    </p>
                   </div>
                 ) : (
                   messages.map((msg) => {
@@ -491,7 +584,7 @@ export function MessagingView({
                         className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                          className={`max-w-[82%] sm:max-w-[78%] rounded-2xl px-3.5 sm:px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
                             isMine
                               ? 'bg-[#0B5ED7] text-white rounded-br-sm'
                               : 'bg-white border border-[#DCE4EE] text-[#0F172A] rounded-bl-sm'

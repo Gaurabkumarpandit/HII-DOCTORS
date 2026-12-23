@@ -251,6 +251,8 @@ export function ProfileView({
             <img
               src={profile.coverUrl}
               alt={`${profile.name} cover`}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -363,17 +365,78 @@ export function ProfileView({
       </section>
 
       {activeTab === 'about' && (
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5">
+          {/* Self-declared Snapshot for Doctor Profiles: Speciality & Location */}
+          {isDoctor && (profile.specialty || profile.location || profile.currentOrganization || profile.experienceYears !== undefined) && (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
+                  Overview
+                </h2>
+                <span className="text-[11px] text-[#64748B]">Self-declared</span>
+              </div>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+                {profile.specialty && (
+                  <div className="rounded-lg bg-[#F8FAFC] border border-[#EEF3F8] p-3">
+                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
+                      Speciality
+                    </dt>
+                    <dd className="font-semibold text-[#0F172A] mt-0.5 break-words">
+                      {profile.specialty}
+                    </dd>
+                  </div>
+                )}
+                {profile.location && (
+                  <div className="rounded-lg bg-[#F8FAFC] border border-[#EEF3F8] p-3">
+                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
+                      Location
+                    </dt>
+                    <dd className="font-semibold text-[#0F172A] mt-0.5 break-words">
+                      {profile.location}
+                    </dd>
+                  </div>
+                )}
+                {(profile.currentOrganization || profile.experienceYears !== undefined) && (
+                  <div className="rounded-lg bg-[#F8FAFC] border border-[#EEF3F8] p-3">
+                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
+                      {profile.currentOrganization ? 'Current Practice' : 'Experience'}
+                    </dt>
+                    <dd className="font-semibold text-[#0F172A] mt-0.5 break-words">
+                      {profile.currentOrganization || `${profile.experienceYears} years (self-declared)`}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          )}
+
+          {/* Professional Summary / About */}
+          <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6 space-y-3">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
+              {isDoctor ? 'Professional Summary' : 'About'}
+            </h2>
+            <p className="text-sm text-[#334155] leading-relaxed whitespace-pre-wrap break-words">
+              {profile.about || 'No summary added yet.'}
+            </p>
+            {!isDoctor && (profile.age || profile.gender) && (
+              <p className="text-sm text-[#64748B] pt-2 border-t border-[#EEF3F8]">
+                {profile.age ? `Age ${profile.age}` : ''}
+                {profile.age && profile.gender ? ' · ' : ''}
+                {profile.gender || ''}
+              </p>
+            )}
+          </section>
+
           {/* Clinical Metrics (self-reported) */}
           {hasMetrics && (
-            <section className="bg-white border border-[#DCE4EE] rounded-xl p-6">
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6">
               <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-                <h2 className="font-display text-lg font-semibold text-[#0F172A]">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
                   Clinical Volume
                 </h2>
-                <span className="text-xs text-[#64748B]">Self-reported · Not externally verified</span>
+                <span className="text-[11px] text-[#64748B]">Self-reported · Not externally verified</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 {profile.surgeriesCount !== undefined && (
                   <div>
                     <p className="font-mono text-2xl font-medium text-[#0F172A] tabular-nums">
@@ -404,81 +467,101 @@ export function ProfileView({
             </section>
           )}
 
-          {/* About */}
-          <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#0F172A]">About</h2>
-            <p className="text-sm text-[#334155] leading-relaxed">
-              {profile.about || 'No bio added yet.'}
-            </p>
-            {!isDoctor && (profile.age || profile.gender) && (
-              <p className="text-sm text-[#64748B] pt-2 border-t border-[#EEF3F8]">
-                {profile.age ? `Age ${profile.age}` : ''}
-                {profile.age && profile.gender ? ' · ' : ''}
-                {profile.gender || ''}
-              </p>
-            )}
-            {profile.achievements && (
-              <div className="pt-4 border-t border-[#EEF3F8]">
-                <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Achievements & Awards</h3>
-                <p className="text-sm text-[#475569] leading-relaxed">{profile.achievements}</p>
-              </div>
-            )}
-          </section>
-
-          {/* Doctor Credentials & Experience */}
-          {isDoctor && (
-            <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-6">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-3">
+          {/* Experience */}
+          {isDoctor && (profile.currentPosition || profile.currentOrganization || (profile.previousExperience?.length ?? 0) > 0) && (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6 space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
                   Experience
                 </h2>
-                <div className="space-y-3 text-sm">
-                  {(profile.currentPosition || profile.currentOrganization) && (
-                    <div className="pb-3 border-b border-[#EEF3F8]">
-                      <p className="font-semibold text-[#0F172A]">{profile.currentPosition || 'Clinician'}</p>
-                      <p className="text-[#475569]">
-                        {profile.currentOrganization} · Current
-                      </p>
-                    </div>
-                  )}
-                  {(profile.previousExperience ?? []).map((item, idx) => (
-                    <p key={idx} className="text-[#475569]">{item}</p>
-                  ))}
-                </div>
+                <span className="text-[11px] text-[#64748B]">Self-declared</span>
               </div>
+              <div className="space-y-3 text-sm">
+                {(profile.currentPosition || profile.currentOrganization) && (
+                  <div className="pb-3 border-b border-[#EEF3F8]">
+                    <p className="font-semibold text-[#0F172A] break-words">
+                      {profile.currentPosition || 'Clinician'}
+                    </p>
+                    <p className="text-[#475569] break-words">
+                      {profile.currentOrganization ? `${profile.currentOrganization} · Current` : 'Current'}
+                    </p>
+                  </div>
+                )}
+                {(profile.previousExperience ?? []).map((item, idx) => (
+                  <p key={idx} className="text-[#475569] break-words">{item}</p>
+                ))}
+              </div>
+            </section>
+          )}
 
-              {(profile.education || profile.college) && (
-                <div className="pt-4 border-t border-[#EEF3F8]">
-                  <h2 className="font-display text-lg font-semibold text-[#0F172A] mb-2">
-                    Education (self-declared)
-                  </h2>
-                  <p className="text-sm font-semibold text-[#0F172A]">{profile.education}</p>
-                  <p className="text-sm text-[#475569]">{profile.college}</p>
-                </div>
+          {/* Education */}
+          {isDoctor && (profile.education || profile.college) && (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6 space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
+                  Education
+                </h2>
+                <span className="text-[11px] text-[#64748B]">Self-declared</span>
+              </div>
+              {profile.education && (
+                <p className="text-sm font-semibold text-[#0F172A] break-words">{profile.education}</p>
               )}
+              {profile.college && (
+                <p className="text-sm text-[#475569] break-words">{profile.college}</p>
+              )}
+            </section>
+          )}
 
-              {(profile.subSpecialties?.length || profile.skills?.length || profile.languages?.length) ? (
-                <div className="pt-4 border-t border-[#EEF3F8] grid grid-cols-1 sm:grid-cols-2 gap-6 text-sm">
-                  {profile.subSpecialties && profile.subSpecialties.length > 0 && (
-                    <div>
-                      <h3 className="font-semibold text-[#0F172A] mb-1">Sub-specialties</h3>
-                      <p className="text-[#475569]">{profile.subSpecialties.join(' · ')}</p>
-                    </div>
-                  )}
-                  {profile.skills && profile.skills.length > 0 && (
-                    <div>
-                      <h3 className="font-semibold text-[#0F172A] mb-1">Skills & Expertise</h3>
-                      <p className="text-[#475569]">{profile.skills.join(' · ')}</p>
-                    </div>
-                  )}
-                  {profile.languages && profile.languages.length > 0 && (
-                    <div>
-                      <h3 className="font-semibold text-[#0F172A] mb-1">Languages Spoken</h3>
-                      <p className="text-[#475569]">{profile.languages.join(' · ')}</p>
-                    </div>
-                  )}
-                </div>
-              ) : null}
+          {/* Expertise & Languages */}
+          {isDoctor && (profile.subSpecialties?.length || profile.skills?.length || profile.languages?.length) ? (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6 space-y-4">
+              <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
+                Expertise
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm">
+                {profile.subSpecialties && profile.subSpecialties.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-1">
+                      Sub-specialties
+                    </h3>
+                    <p className="text-[#334155] leading-relaxed break-words">
+                      {profile.subSpecialties.join(' · ')}
+                    </p>
+                  </div>
+                )}
+                {profile.skills && profile.skills.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-1">
+                      Skills &amp; Areas of Focus
+                    </h3>
+                    <p className="text-[#334155] leading-relaxed break-words">
+                      {profile.skills.join(' · ')}
+                    </p>
+                  </div>
+                )}
+                {profile.languages && profile.languages.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-1">
+                      Languages Spoken
+                    </h3>
+                    <p className="text-[#334155] leading-relaxed break-words">
+                      {profile.languages.join(' · ')}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Achievements */}
+          {profile.achievements && (
+            <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6 space-y-2">
+              <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
+                Achievements
+              </h2>
+              <p className="text-sm text-[#334155] leading-relaxed whitespace-pre-wrap break-words">
+                {profile.achievements}
+              </p>
             </section>
           )}
         </div>

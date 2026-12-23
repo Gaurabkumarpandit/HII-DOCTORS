@@ -398,6 +398,8 @@ export function OrganizationDetailView({
             <img
               src={org.coverUrl}
               alt={`${org.name} banner`}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />

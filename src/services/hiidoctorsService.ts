@@ -312,6 +312,16 @@ export async function fetchOrganizations(): Promise<Organization[]> {
   return (await fetchOrganizationsPage(100)).items;
 }
 
+export async function fetchOrganizationById(orgId: string): Promise<Organization | null> {
+  if (!orgId || orgId.startsWith('seed_')) return null;
+  try {
+    const snap = await getDoc(doc(db, 'organizations', orgId));
+    return snap.exists() ? (snap.data() as Organization) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `organizations/${orgId}`);
+  }
+}
+
 export async function createOrganization(input: {
   name: string;
   industry: string;
@@ -1592,26 +1602,67 @@ export function subscribeUserConversations(
   );
 }
 
+export interface MessageWindowUpdate {
+  items: DirectMessage[];
+  oldestCursor: PageCursor;
+  hasMore: boolean;
+}
+
 export function subscribeConversationMessages(
   conversationId: string,
-  onUpdate: (messages: DirectMessage[]) => void,
-  onError?: (err: unknown) => void
+  onUpdate: (update: MessageWindowUpdate) => void,
+  onError?: (err: unknown) => void,
+  pageSize = 30
 ): Unsubscribe {
   const q = query(
     collection(db, 'conversations', conversationId, 'messages'),
-    limit(100)
+    orderBy('createdAt', 'desc'),
+    limit(pageSize + 1)
   );
   return onSnapshot(
     q,
     (snap) => {
-      const items = snap.docs.map((d) => d.data() as DirectMessage);
-      onUpdate(sortMessagesChronologically(items));
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      const items = sortMessagesChronologically(
+        pageDocs.map((d) => d.data() as DirectMessage)
+      );
+      const oldestCursor = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+      onUpdate({ items, oldestCursor, hasMore });
     },
     (error) => {
       if (onError) onError(error);
       else if (import.meta.env.DEV) console.warn('Message subscription error:', error);
     }
   );
+}
+
+export async function fetchOlderConversationMessages(
+  conversationId: string,
+  beforeCursor: PageCursor,
+  pageSize = 30
+): Promise<MessageWindowUpdate> {
+  if (!beforeCursor) {
+    return { items: [], oldestCursor: null, hasMore: false };
+  }
+  try {
+    const q = query(
+      collection(db, 'conversations', conversationId, 'messages'),
+      orderBy('createdAt', 'desc'),
+      startAfter(beforeCursor),
+      limit(pageSize + 1)
+    );
+    const snap = await getDocs(q);
+    const hasMore = snap.docs.length > pageSize;
+    const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    const items = sortMessagesChronologically(
+      pageDocs.map((d) => d.data() as DirectMessage)
+    );
+    const oldestCursor = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+    return { items, oldestCursor, hasMore };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `conversations/${conversationId}/messages`);
+  }
 }
 
 export async function sendDirectMessage(input: {

@@ -6,6 +6,7 @@ import {
   filterConversations,
   getConversationId,
   getOtherParticipantUid,
+  mergeMessagePages,
   MESSAGE_MAX_LENGTH,
   sortConversationsByRecent,
   sortMessagesChronologically,
@@ -56,6 +57,20 @@ describe('Messaging utilities', () => {
       { messageId: 'm1', conversationId: 'a_b', senderUid: 'a', senderName: 'A', content: 'first', createdAt: 1000 },
     ];
     assert.equal(sortMessagesChronologically(msgs)[0].messageId, 'm1');
+  });
+
+  it('merges paginated older messages with live recent messages without duplicates', () => {
+    const older: DirectMessage[] = [
+      { messageId: 'm1', conversationId: 'a_b', senderUid: 'a', senderName: 'A', content: 'first', createdAt: 1000 },
+      { messageId: 'm2', conversationId: 'a_b', senderUid: 'b', senderName: 'B', content: 'old-copy', createdAt: 2000 },
+    ];
+    const recent: DirectMessage[] = [
+      { messageId: 'm2', conversationId: 'a_b', senderUid: 'b', senderName: 'B', content: 'live-copy', createdAt: 2000 },
+      { messageId: 'm3', conversationId: 'a_b', senderUid: 'a', senderName: 'A', content: 'third', createdAt: 3000 },
+    ];
+    const merged = mergeMessagePages(older, recent);
+    assert.deepEqual(merged.map((m) => m.messageId), ['m1', 'm2', 'm3']);
+    assert.equal(merged[1].content, 'live-copy');
   });
 
   it('filters conversations by peer name, specialty, or message preview', () => {
