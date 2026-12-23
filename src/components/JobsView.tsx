@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink, MapPin, Search } from 'lucide-react';
+import { ExternalLink, Mail, MapPin, Search } from 'lucide-react';
 import type { JobListing, PlatformSettings } from '../types';
 import { filterJobs, formatRelativeDate, isEmailAddress } from '../utils/validation';
 
@@ -62,9 +62,9 @@ export function JobsView({
         </div>
       )}
 
-      <div className="bg-white border border-[#DCE4EE] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+      <div className="bg-white border border-[#DCE4EE] rounded-xl p-3.5 sm:p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="relative col-span-2 sm:col-span-1">
+          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <label htmlFor="jobs-search" className="sr-only">Search job titles or organizations</label>
           <input
             id="jobs-search"
@@ -72,7 +72,7 @@ export function JobsView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Job title or hospital..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#CBD5E1] text-base sm:text-sm focus:outline-none focus:border-[#0B5ED7]"
+            className="w-full pl-9 pr-3 py-2 min-h-[42px] rounded-lg border border-[#CBD5E1] text-base sm:text-sm focus:outline-none focus:border-[#0B5ED7]"
           />
         </div>
         <div>
@@ -81,7 +81,7 @@ export function JobsView({
             id="jobs-specialty"
             value={specialty}
             onChange={(e) => setSpecialty(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-[#CBD5E1] text-base sm:text-sm bg-white focus:outline-none focus:border-[#0B5ED7]"
+            className="w-full px-3 py-2 min-h-[42px] rounded-lg border border-[#CBD5E1] text-base sm:text-sm bg-white focus:outline-none focus:border-[#0B5ED7]"
           >
             <option value="">All specialties</option>
             {settings.specialties.map((s) => (
@@ -97,7 +97,7 @@ export function JobsView({
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="City or state..."
-            className="w-full px-3 py-2 rounded-lg border border-[#CBD5E1] text-base sm:text-sm focus:outline-none focus:border-[#0B5ED7]"
+            className="w-full px-3 py-2 min-h-[42px] rounded-lg border border-[#CBD5E1] text-base sm:text-sm focus:outline-none focus:border-[#0B5ED7]"
           />
         </div>
       </div>
@@ -174,9 +174,11 @@ export function JobsView({
                   ) : isEmailAddress(job.applicationLink) ? (
                     <a
                       href={`mailto:${job.applicationLink}?subject=${encodeURIComponent(`Application: ${job.title}`)}`}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] break-all"
+                      title={job.applicationLink}
+                      className="inline-flex items-center gap-2 max-w-full min-h-[42px] px-3.5 py-2 rounded-lg border border-[#0B5ED7] text-[#0B5ED7] text-sm font-medium hover:bg-[#EBF3FE] transition-colors"
                     >
-                      Contact: {job.applicationLink}
+                      <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{job.applicationLink}</span>
                     </a>
                   ) : (
                     <span className="text-sm text-[#475569] break-words">{job.applicationLink}</span>

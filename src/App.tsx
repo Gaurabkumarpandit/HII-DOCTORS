@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   reauthenticateWithPopup,
@@ -2276,15 +2276,69 @@ function HiiDoctorsApp() {
     if (orgsState.status === 'error') void loadOrgsSection(true);
   };
 
+  // Delegate PostCard actions through a ref so memoized PostCard instances do not
+  // re-render on unrelated root state changes (search input, toasts, banner toggles).
+  const postHandlersRef = useRef({
+    onToggleLike: handleToggleLike,
+    onLoadComments: handleLoadComments,
+    onAddComment: handleAddComment,
+    onDeleteComment: handleDeleteComment,
+    onDeletePost: handleDeletePost,
+    onOpenProfile: handleOpenProfile,
+    onOpenOrg: handleOpenOrg,
+    onReport: (targetType: ReportTargetType, targetId: string, targetLabel: string) =>
+      setReportTarget({ targetType, targetId, targetLabel }),
+  });
+  postHandlersRef.current = {
+    onToggleLike: handleToggleLike,
+    onLoadComments: handleLoadComments,
+    onAddComment: handleAddComment,
+    onDeleteComment: handleDeleteComment,
+    onDeletePost: handleDeletePost,
+    onOpenProfile: handleOpenProfile,
+    onOpenOrg: handleOpenOrg,
+    onReport: (targetType: ReportTargetType, targetId: string, targetLabel: string) =>
+      setReportTarget({ targetType, targetId, targetLabel }),
+  };
+
+  const stableToggleLike = useCallback((post: FeedPost) => {
+    void postHandlersRef.current.onToggleLike(post);
+  }, []);
+  const stableLoadComments = useCallback((postId: string) => {
+    void postHandlersRef.current.onLoadComments(postId);
+  }, []);
+  const stableAddComment = useCallback(
+    (post: FeedPost, content: string) => postHandlersRef.current.onAddComment(post, content),
+    []
+  );
+  const stableDeleteComment = useCallback((post: FeedPost, commentId: string) => {
+    void postHandlersRef.current.onDeleteComment(post, commentId);
+  }, []);
+  const stableDeletePost = useCallback((postId: string) => {
+    void postHandlersRef.current.onDeletePost(postId);
+  }, []);
+  const stableOpenProfile = useCallback((uid: string) => {
+    postHandlersRef.current.onOpenProfile(uid);
+  }, []);
+  const stableOpenOrg = useCallback((orgId: string) => {
+    postHandlersRef.current.onOpenOrg(orgId);
+  }, []);
+  const stableReport = useCallback(
+    (targetType: ReportTargetType, targetId: string, targetLabel: string) => {
+      postHandlersRef.current.onReport(targetType, targetId, targetLabel);
+    },
+    []
+  );
+
   return (
     <div
       className={`min-h-screen flex flex-col bg-[#F4F7FB] text-[#0F172A] ${
         showMobileBottomNav
           ? cookieBannerVisible
-            ? 'pb-[calc(10rem+env(safe-area-inset-bottom))] lg:pb-14'
+            ? 'pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-14'
             : 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0'
           : cookieBannerVisible
-            ? 'pb-24 sm:pb-14'
+            ? 'pb-20 sm:pb-14'
             : ''
       }`}
     >
@@ -2482,20 +2536,18 @@ function HiiDoctorsApp() {
           onLoadMorePosts={handleLoadMorePosts}
           onSetHashtagFilter={setHashtagFilter}
           onCreatePost={handleCreatePost}
-          onToggleLike={handleToggleLike}
-          onLoadComments={handleLoadComments}
-          onAddComment={handleAddComment}
-          onDeleteComment={handleDeleteComment}
-          onDeletePost={handleDeletePost}
-          onOpenProfile={handleOpenProfile}
-          onOpenOrg={handleOpenOrg}
+          onToggleLike={stableToggleLike}
+          onLoadComments={stableLoadComments}
+          onAddComment={stableAddComment}
+          onDeleteComment={stableDeleteComment}
+          onDeletePost={stableDeletePost}
+          onOpenProfile={stableOpenProfile}
+          onOpenOrg={stableOpenOrg}
           onConnect={handleConnect}
           onToggleFollowOrg={(org) => handleToggleFollow('org', org.orgId)}
           onNavigate={(v) => handleNavigate(v)}
           onSignIn={openRoleSignIn}
-          onReport={(targetType, targetId, targetLabel) =>
-            setReportTarget({ targetType, targetId, targetLabel })
-          }
+          onReport={stableReport}
         />
       )}
 
@@ -2674,15 +2726,13 @@ function HiiDoctorsApp() {
           onCreateOrgPost={(content) => handleCreateOrgPost(activeOrg, content)}
           onCreateOrgJob={(input) => handleCreateJob(activeOrg, input)}
           onDeleteJob={handleDeleteJob}
-          onToggleLike={handleToggleLike}
-          onLoadComments={handleLoadComments}
-          onAddComment={handleAddComment}
-          onDeleteComment={handleDeleteComment}
-          onDeletePost={handleDeletePost}
-          onOpenProfile={handleOpenProfile}
-          onReport={(targetType, targetId, targetLabel) =>
-            setReportTarget({ targetType, targetId, targetLabel })
-          }
+          onToggleLike={stableToggleLike}
+          onLoadComments={stableLoadComments}
+          onAddComment={stableAddComment}
+          onDeleteComment={stableDeleteComment}
+          onDeletePost={stableDeletePost}
+          onOpenProfile={stableOpenProfile}
+          onReport={stableReport}
         />
       )}
 
@@ -2917,16 +2967,14 @@ function HiiDoctorsApp() {
           onAcceptConnection={handleAcceptConnection}
           onRemoveConnection={handleRemoveConnection}
           onToggleFollow={(uid) => handleToggleFollow('user', uid)}
-          onToggleLike={handleToggleLike}
-          onLoadComments={handleLoadComments}
-          onAddComment={handleAddComment}
-          onDeleteComment={handleDeleteComment}
-          onDeletePost={handleDeletePost}
-          onOpenProfile={handleOpenProfile}
-          onOpenOrg={handleOpenOrg}
-          onReport={(targetType, targetId, targetLabel) =>
-            setReportTarget({ targetType, targetId, targetLabel })
-          }
+          onToggleLike={stableToggleLike}
+          onLoadComments={stableLoadComments}
+          onAddComment={stableAddComment}
+          onDeleteComment={stableDeleteComment}
+          onDeletePost={stableDeletePost}
+          onOpenProfile={stableOpenProfile}
+          onOpenOrg={stableOpenOrg}
+          onReport={stableReport}
           onMessage={handleStartMessage}
         />
       )}

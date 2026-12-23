@@ -154,30 +154,30 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
     const isCopied = copiedSlug === selectedBlog.slug;
 
     return (
-      <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <main className="max-w-[1200px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
+        <div className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={() => onSelectBlogSlug(null)}
-            className="inline-flex items-center gap-2 text-sm font-medium text-[#0B5ED7] hover:text-[#084298] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5ED7] rounded"
+            className="inline-flex items-center gap-2 min-h-[40px] text-sm font-medium text-[#0B5ED7] hover:text-[#084298] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5ED7] rounded"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back to all {SEO_BLOG_POSTS.length} articles
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>All {SEO_BLOG_POSTS.length} articles</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleCopyLink(selectedBlog)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#DCE4EE] bg-white text-sm font-medium text-[#334155] hover:border-[#0B5ED7] hover:text-[#0B5ED7] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-lg border border-[#DCE4EE] bg-white text-sm font-medium text-[#334155] hover:border-[#0B5ED7] hover:text-[#0B5ED7] transition-colors cursor-pointer"
           >
             {isCopied ? <Check className="w-4 h-4 text-[#0F766E]" /> : <Copy className="w-4 h-4" />}
             {isCopied ? 'Link copied' : 'Copy link'}
           </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Primary Article Column */}
-          <article className="lg:col-span-8 bg-white border border-[#DCE4EE] rounded-2xl p-6 sm:p-10">
+          <article className="lg:col-span-8 bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-8 lg:p-10">
             <nav
               aria-label="Breadcrumb"
               className="text-xs text-[#64748B] mb-4 flex flex-wrap items-center gap-1.5"
@@ -232,15 +232,42 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               </p>
             </div>
 
-            <p className="mt-6 text-[15px] leading-relaxed text-[#1E293B]">{selectedBlog.intro}</p>
+            {/* Mobile collapsible Table of Contents above intro */}
+            <details className="lg:hidden mt-4 rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] px-3.5 py-2.5 text-sm">
+              <summary className="font-semibold text-[#0F172A] cursor-pointer select-none">
+                In this article ({selectedBlog.sections.length + 1} sections)
+              </summary>
+              <ol className="mt-2.5 space-y-2 text-[#334155] border-t border-[#E5ECF4] pt-2.5">
+                {selectedBlog.sections.map((section, idx) => (
+                  <li key={section.heading}>
+                    <a
+                      href={`#section-${idx + 1}`}
+                      className="block leading-snug hover:text-[#0B5ED7] transition-colors"
+                    >
+                      {idx + 1}. {section.heading}
+                    </a>
+                  </li>
+                ))}
+                <li>
+                  <a
+                    href="#article-faq"
+                    className="block leading-snug hover:text-[#0B5ED7] transition-colors"
+                  >
+                    {selectedBlog.sections.length + 1}. Frequently Asked Questions
+                  </a>
+                </li>
+              </ol>
+            </details>
+
+            <p className="mt-5 sm:mt-6 text-[15px] sm:text-base leading-[1.7] text-[#1E293B]">{selectedBlog.intro}</p>
 
             {selectedBlog.sections.map((section, idx) => (
-              <section key={section.heading} id={`section-${idx + 1}`} className="mt-8 scroll-mt-24">
-                <h2 className="font-display text-xl font-bold text-[#0F172A] tracking-tight">
+              <section key={section.heading} id={`section-${idx + 1}`} className="mt-7 sm:mt-8 scroll-mt-24">
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight">
                   {section.heading}
                 </h2>
-                <p className="mt-3 text-[15px] leading-relaxed text-[#334155]">{section.body}</p>
-                <ul className="mt-4 space-y-2 text-[14.5px] leading-relaxed text-[#334155] list-disc pl-5">
+                <p className="mt-2.5 sm:mt-3 text-[15px] leading-[1.7] text-[#334155]">{section.body}</p>
+                <ul className="mt-3.5 sm:mt-4 space-y-2 text-[14.5px] leading-[1.65] text-[#334155] list-disc pl-5">
                   {section.keyPoints.map((point) => (
                     <li key={point}>{point}</li>
                   ))}
@@ -296,10 +323,10 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
           </article>
 
           {/* Sidebar: Table of Contents & Keyword Context */}
-          <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
-            <div className="bg-white border border-[#DCE4EE] rounded-2xl p-5">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-3">
-                In This Article
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
+            <div className="hidden lg:block bg-white border border-[#DCE4EE] rounded-xl p-5">
+              <h2 className="text-xs font-semibold text-[#64748B] mb-3">
+                In this article
               </h2>
               <ol className="space-y-2 text-sm text-[#334155]">
                 {selectedBlog.sections.map((section, idx) => (
@@ -323,8 +350,8 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               </ol>
             </div>
 
-            <div className="bg-white border border-[#DCE4EE] rounded-2xl p-5">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-2">
+            <div className="bg-white border border-[#DCE4EE] rounded-xl p-5">
+              <h2 className="text-xs font-semibold text-[#64748B] mb-2">
                 About HIIDOCTORS Blogs
               </h2>
               <p className="text-xs leading-relaxed text-[#475569]">
@@ -373,20 +400,22 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
     );
   }
 
+  const hasActiveFilters = Boolean(query || category !== 'All' || audience !== 'All');
+
   return (
-    <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8">
+    <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-5 sm:py-8">
       {/* Editorial Header */}
-      <header className="mb-8">
-        <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <header className="mb-5 sm:mb-8">
+        <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 sm:gap-4">
           <div className="max-w-2xl">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0B5ED7]">
-              <BookOpen className="w-3.5 h-3.5" />
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B5ED7]">
+              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
               Editorial Resource Library
             </p>
-            <h1 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0F172A]">
+            <h1 className="mt-1.5 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0F172A] text-balance">
               Healthcare Blogs &amp; Career Guides
             </h1>
-            <p className="mt-2.5 text-sm sm:text-base leading-relaxed text-[#475569]">
+            <p className="mt-2 text-sm sm:text-base leading-relaxed text-[#475569]">
               Explore{' '}
               <span className="font-semibold text-[#0F172A] tabular-nums">
                 {SEO_BLOG_POSTS.length}
@@ -395,7 +424,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               education, and health literacy.
             </p>
           </div>
-          <div className="text-sm text-[#64748B] tabular-nums shrink-0">
+          <div className="text-xs sm:text-sm text-[#64748B] tabular-nums shrink-0">
             Showing <span className="font-semibold text-[#0F172A]">{paginated.totalItems}</span>{' '}
             {paginated.totalItems === 1 ? 'article' : 'articles'}
             <span aria-hidden="true"> · </span>
@@ -407,11 +436,11 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
       {/* Search & Audience Controls */}
       <section
         aria-label="Filter blog articles"
-        className="bg-white border border-[#DCE4EE] rounded-2xl p-4 sm:p-5 mb-6"
+        className="bg-white border border-[#DCE4EE] rounded-xl p-3.5 sm:p-5 mb-5 sm:mb-6"
       >
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3">
           <div className="md:col-span-7 relative">
-            <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="search"
               value={query}
@@ -421,7 +450,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               }}
               placeholder="Search titles, topics, or specialties..."
               aria-label="Search blog posts"
-              className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0B5ED7] focus:ring-2 focus:ring-[#0B5ED7]/15"
+              className="w-full pl-10 pr-4 py-2 min-h-[42px] rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-base sm:text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0B5ED7] focus:ring-2 focus:ring-[#0B5ED7]/15"
             />
           </div>
           <div className="md:col-span-3">
@@ -432,7 +461,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
                 setPage(1);
               }}
               aria-label="Filter by target audience"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-sm text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#0B5ED7]"
+              className="w-full px-3.5 py-2 min-h-[42px] rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-base sm:text-sm text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#0B5ED7]"
             >
               <option value="All">All audiences</option>
               {SEO_BLOG_AUDIENCES.map((aud) => (
@@ -442,30 +471,30 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               ))}
             </select>
           </div>
-          <div className="md:col-span-2">
+          <div className={`md:col-span-2 ${hasActiveFilters ? 'block' : 'hidden md:block'}`}>
             <button
               type="button"
               onClick={handleResetFilters}
-              disabled={!query && category === 'All' && audience === 'All'}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE4EE] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              disabled={!hasActiveFilters}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-lg border border-[#DCE4EE] bg-white text-sm font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               Reset
             </button>
           </div>
         </div>
 
-        {/* Category Filter Tabs (wraps cleanly on desktop so all 10 clusters are visible; scrolls horizontally on mobile) */}
+        {/* Category Filter Tabs (wraps cleanly on desktop; scrolls with right-edge fade hint on mobile) */}
         <div
           role="tablist"
           aria-label="Blog categories"
-          className="mt-4 pt-3 border-t border-[#E5ECF4] flex items-center gap-x-5 gap-y-2 overflow-x-auto md:flex-wrap md:overflow-visible pb-1"
+          className="mt-3 sm:mt-4 pt-3 border-t border-[#E5ECF4] flex items-center gap-x-4 sm:gap-x-5 gap-y-2 overflow-x-auto md:flex-wrap md:overflow-visible pb-1 pr-6 md:pr-0 snap-x [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] md:[mask-image:none]"
         >
           <button
             type="button"
             role="tab"
             aria-selected={category === 'All'}
             onClick={() => handleSelectCategory('All')}
-            className={`text-sm font-medium whitespace-nowrap shrink-0 pb-1.5 border-b-2 transition-colors cursor-pointer tabular-nums ${
+            className={`snap-start text-sm font-medium whitespace-nowrap shrink-0 pb-1.5 border-b-2 transition-colors cursor-pointer tabular-nums ${
               category === 'All'
                 ? 'text-[#0B5ED7] border-[#0B5ED7]'
                 : 'text-[#475569] border-transparent hover:text-[#0F172A]'
@@ -480,7 +509,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
               role="tab"
               aria-selected={category === cat}
               onClick={() => handleSelectCategory(cat)}
-              className={`text-sm font-medium whitespace-nowrap shrink-0 pb-1.5 border-b-2 transition-colors cursor-pointer tabular-nums ${
+              className={`snap-start text-sm font-medium whitespace-nowrap shrink-0 pb-1.5 border-b-2 transition-colors cursor-pointer tabular-nums ${
                 category === cat
                   ? 'text-[#0B5ED7] border-[#0B5ED7]'
                   : 'text-[#475569] border-transparent hover:text-[#0F172A]'
@@ -494,7 +523,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
 
       {/* Article Grid */}
       {paginated.items.length === 0 ? (
-        <div className="bg-white border border-[#DCE4EE] rounded-2xl p-10 text-center">
+        <div className="bg-white border border-[#DCE4EE] rounded-xl p-10 text-center">
           <h2 className="font-display text-lg font-semibold text-[#0F172A]">
             No matching blog articles found
           </h2>
@@ -517,7 +546,7 @@ export function BlogsView({ selectedBlogSlug, onSelectBlogSlug, onNavigate }: Bl
           {paginated.items.map((post) => (
             <article
               key={post.id}
-              className="bg-white border border-[#DCE4EE] rounded-2xl p-5 flex flex-col hover:border-[#0B5ED7] transition-colors"
+              className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-5 flex flex-col hover:border-[#0B5ED7] transition-colors"
             >
               <p className="text-xs text-[#64748B] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
                 <span className="font-medium text-[#0B5ED7]">{post.category}</span>

@@ -276,7 +276,7 @@ export function MessagingView({
               <button
                 type="button"
                 onClick={() => setShowNewPicker((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#0B5ED7] hover:bg-[#EBF3FE] cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#0B5ED7] hover:bg-[#EBF3FE] cursor-pointer whitespace-nowrap"
               >
                 <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
                 {showNewPicker ? 'Show Inbox' : 'New Message'}
@@ -293,7 +293,7 @@ export function MessagingView({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={showNewPicker ? 'Find a member to message...' : 'Search messages...'}
                 aria-label="Search conversations or members"
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-sm focus:outline-none focus:bg-white focus:border-[#0B5ED7]"
+                className="w-full pl-9 pr-3 py-2 min-h-[42px] rounded-lg border border-[#DCE4EE] bg-[#F8FAFC] text-base sm:text-sm focus:outline-none focus:bg-white focus:border-[#0B5ED7]"
               />
             </div>
           </div>
@@ -545,7 +545,7 @@ export function MessagingView({
                         }
                         onLoadOlderMessages();
                       }}
-                      className="px-3.5 py-1.5 rounded-full border border-[#CBD5E1] bg-white text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
+                      className="min-h-[38px] px-4 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-xs font-medium text-[#334155] hover:bg-[#F4F7FB] disabled:opacity-60 cursor-pointer"
                     >
                       {loadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
                     </button>
@@ -584,7 +584,7 @@ export function MessagingView({
                         className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[82%] sm:max-w-[78%] rounded-2xl px-3.5 sm:px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                          className={`max-w-[85%] sm:max-w-[78%] rounded-2xl px-3.5 sm:px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
                             isMine
                               ? 'bg-[#0B5ED7] text-white rounded-br-sm'
                               : 'bg-white border border-[#DCE4EE] text-[#0F172A] rounded-bl-sm'

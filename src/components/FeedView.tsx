@@ -6,6 +6,8 @@ import { getCollapsedPostPreview, shouldCollapseLongPost } from '../utils/mobile
 import { formatRelativeDate } from '../utils/validation';
 import { Avatar } from './Avatar';
 
+const EMPTY_COMMENTS: PostComment[] = [];
+
 interface PostCardProps {
   post: FeedPost;
   isLiked: boolean;
@@ -151,7 +153,7 @@ export const PostCard = memo(function PostCard({
               type="button"
               aria-label={`Report post by ${post.authorName}`}
               onClick={() => onReport('post', post.postId, `Post by ${post.authorName}`)}
-              className="p-2 rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
             >
               <Flag className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -161,7 +163,7 @@ export const PostCard = memo(function PostCard({
               type="button"
               aria-label={`Delete post by ${post.authorName}`}
               onClick={() => onDeletePost(post.postId)}
-              className="p-2 rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -169,7 +171,7 @@ export const PostCard = memo(function PostCard({
         </div>
       </div>
 
-      <div className="mb-4">
+      <div className="mb-3.5 sm:mb-4">
         <p className="text-[15px] text-[#1E293B] leading-[1.6] whitespace-pre-wrap break-words">
           {renderContent(displayedContent)}
         </p>
@@ -177,32 +179,32 @@ export const PostCard = memo(function PostCard({
           <button
             type="button"
             onClick={() => setExpandedText((prev) => !prev)}
-            className="mt-1.5 text-xs font-semibold text-[#0B5ED7] hover:underline cursor-pointer"
+            className="mt-1 py-1 -ml-1 px-1 text-xs font-semibold text-[#0B5ED7] hover:underline cursor-pointer rounded"
           >
             {expandedText ? 'Show less' : 'See more'}
           </button>
         )}
       </div>
 
-      <div className="flex items-center justify-between text-xs text-[#64748B] pb-2.5 border-b border-[#EEF3F8] tabular-nums">
+      <div className="flex items-center justify-between text-xs text-[#64748B] pb-2 sm:pb-2.5 border-b border-[#EEF3F8] tabular-nums">
         <span>{post.likesCount} {post.likesCount === 1 ? 'like' : 'likes'}</span>
         <button
           type="button"
           onClick={handleToggleComments}
-          className="hover:text-[#0F172A] hover:underline cursor-pointer"
+          className="py-1 -mr-1 px-1 hover:text-[#0F172A] hover:underline cursor-pointer rounded"
         >
           {Math.max(post.commentsCount, comments.length)}{' '}
           {Math.max(post.commentsCount, comments.length) === 1 ? 'comment' : 'comments'}
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 sm:gap-2 pt-2">
+      <div className="grid grid-cols-2 gap-1.5 sm:gap-2 pt-1.5 sm:pt-2">
         <button
           type="button"
           aria-pressed={isLiked}
           disabled={isSuspended}
           onClick={() => onToggleLike(post)}
-          className={`inline-flex items-center justify-center gap-2 min-h-[42px] px-2 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+          className={`inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[42px] px-2 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
             isLiked
               ? 'bg-[#EBF3FE] text-[#0B5ED7]'
               : 'text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A]'
@@ -215,7 +217,7 @@ export const PostCard = memo(function PostCard({
           type="button"
           aria-expanded={commentsOpen}
           onClick={handleToggleComments}
-          className="inline-flex items-center justify-center gap-2 min-h-[42px] px-2 py-2 rounded-lg text-sm font-medium text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A] transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[42px] px-2 py-2 rounded-lg text-sm font-medium text-[#475569] hover:bg-[#F4F7FB] hover:text-[#0F172A] transition-colors cursor-pointer"
         >
           <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Comment</span>
@@ -516,20 +518,20 @@ export function FeedView({
         </aside>
 
         {/* Center Feed */}
-        <section className="order-1 lg:order-2 lg:col-span-6 space-y-5">
+        <section className="order-1 lg:order-2 lg:col-span-6 space-y-4 sm:space-y-5">
           {/* Post Composer */}
-          <form onSubmit={handlePublish} className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-5">
+          <form onSubmit={handlePublish} className="bg-white border border-[#DCE4EE] rounded-xl p-3.5 sm:p-5">
             <div className="flex items-start gap-3">
               {isSignedIn && profile && (
                 <Avatar src={profile.photoUrl} name={profile.name} size="sm" className="hidden sm:flex mt-0.5" />
               )}
               <div className="flex-1 min-w-0">
-                <label htmlFor="feed-composer" className="block font-display text-sm font-semibold text-[#0F172A] mb-2">
+                <label htmlFor="feed-composer" className="block font-display text-sm font-semibold text-[#0F172A] mb-1.5 sm:mb-2">
                   Share an update
                 </label>
                 <textarea
                   id="feed-composer"
-                  rows={3}
+                  rows={composerText.trim() ? 3 : 2}
                   value={composerText}
                   onChange={(e) => setComposerText(e.target.value)}
                   disabled={isSuspended}
@@ -538,7 +540,7 @@ export function FeedView({
                       ? 'Posting is disabled while your account is suspended.'
                       : 'What do you want to talk about? Add #hashtags...'
                   }
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] text-base sm:text-sm leading-relaxed focus:outline-none focus:border-[#0B5ED7] resize-y disabled:bg-[#F4F7FB]"
+                  className="w-full px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-lg border border-[#CBD5E1] text-base sm:text-sm leading-relaxed focus:outline-none focus:border-[#0B5ED7] resize-none sm:resize-y disabled:bg-[#F4F7FB]"
                 />
               </div>
             </div>
@@ -547,14 +549,14 @@ export function FeedView({
                 {postError}
               </p>
             )}
-            <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-[#EEF3F8]">
+            <div className="flex items-center justify-between gap-3 mt-2.5 pt-2.5 sm:mt-3 sm:pt-3 border-t border-[#EEF3F8]">
               <p className="text-[11px] sm:text-xs text-[#64748B]">
                 Text-only updates · Use #hashtags
               </p>
               <button
                 type="submit"
                 disabled={posting || isSuspended}
-                className="px-5 py-2 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 transition-colors cursor-pointer shrink-0"
+                className="px-5 py-2 min-h-[38px] rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] disabled:opacity-60 transition-colors cursor-pointer shrink-0"
               >
                 {posting ? 'Publishing...' : 'Post'}
               </button>
@@ -651,7 +653,7 @@ export function FeedView({
                   key={post.postId}
                   post={post}
                   isLiked={likedPostIds.has(post.postId)}
-                  comments={commentsByPost[post.postId] ?? []}
+                  comments={commentsByPost[post.postId] ?? EMPTY_COMMENTS}
                   isSignedIn={isSignedIn}
                   isSuspended={isSuspended}
                   currentUid={profile?.uid ?? null}

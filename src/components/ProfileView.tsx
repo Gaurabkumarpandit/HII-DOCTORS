@@ -4,6 +4,8 @@ import type { ConnectionRecord, FeedPost, PostComment, PublicProfile, ReportTarg
 import { Avatar } from './Avatar';
 import { PostCard } from './FeedView';
 
+const EMPTY_COMMENTS: PostComment[] = [];
+
 interface ProfileViewProps {
   profile: PublicProfile;
   isOwnProfile: boolean;
@@ -246,7 +248,7 @@ export function ProfileView({
     <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-6 lg:py-8 space-y-6">
       {/* Header Card */}
       <section className="bg-white border border-[#DCE4EE] rounded-xl overflow-hidden">
-        <div className="h-36 sm:h-48 bg-[#E2EBF6] relative overflow-hidden">
+        <div className="h-28 sm:h-44 bg-gradient-to-br from-[#DCE8F7] via-[#E8F0FA] to-[#F1F5F9] relative overflow-hidden">
           {profile.coverUrl && (
             <img
               src={profile.coverUrl}
@@ -259,44 +261,45 @@ export function ProfileView({
           )}
         </div>
 
-        <div className="px-4 sm:px-6 pb-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 relative z-10 mb-4">
+        <div className="px-4 sm:px-6 pb-5 sm:pb-6">
+          <div className="flex flex-wrap items-end justify-between gap-3 -mt-10 sm:-mt-12 relative z-10 mb-3 sm:mb-4">
             <Avatar
               src={profile.photoUrl}
               name={profile.name}
               size="xl"
-              className="ring-4 ring-white"
+              className="ring-4 ring-white !w-20 !h-20 sm:!w-24 sm:!h-24 !text-xl sm:!text-2xl"
             />
-            <div className="pb-1">{renderConnectionButton()}</div>
+            <div className="pb-0.5 sm:pb-1">{renderConnectionButton()}</div>
           </div>
 
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] break-words">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] break-words">
             {profile.name || 'Member'}
           </h1>
           {profile.headline && (
-            <p className="text-base text-[#334155] mt-1 break-words">{profile.headline}</p>
+            <p className="text-sm sm:text-base text-[#334155] mt-0.5 sm:mt-1 break-words">{profile.headline}</p>
           )}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#64748B] mt-2">
-            <span>{isDoctor ? 'Healthcare Professional' : 'General User'}</span>
-            {profile.specialty && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{profile.specialty}</span>
-              </>
-            )}
-            {profile.experienceYears !== undefined && isDoctor && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{profile.experienceYears} years experience</span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{displayedConnectionsCount} connections</span>
-            <span aria-hidden="true">·</span>
-            <span>Self-declared</span>
+          <div className="space-y-1 mt-2 text-xs sm:text-sm text-[#64748B]">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span>{isDoctor ? 'Healthcare Professional' : 'General User'}</span>
+              {profile.specialty && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{profile.specialty}</span>
+                </>
+              )}
+              {profile.experienceYears !== undefined && isDoctor && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{profile.experienceYears} yrs exp</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span>Self-declared</span>
+            </p>
+            <p className="tabular-nums">{displayedConnectionsCount} connections</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#475569] mt-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-[#475569] mt-2.5 sm:mt-3">
             {profile.location && (
               <span className="inline-flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-[#64748B]" aria-hidden="true" />
@@ -345,7 +348,7 @@ export function ProfileView({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id as 'about' | 'posts' | 'connections')}
-              className={`py-3 sm:py-3.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[44px] py-2.5 sm:py-3.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab.id
                   ? 'border-[#0B5ED7] text-[#0B5ED7]'
                   : 'border-transparent text-[#475569] hover:text-[#0F172A]'
@@ -369,37 +372,33 @@ export function ProfileView({
           {/* Self-declared Snapshot for Doctor Profiles: Speciality & Location */}
           {isDoctor && (profile.specialty || profile.location || profile.currentOrganization || profile.experienceYears !== undefined) && (
             <section className="bg-white border border-[#DCE4EE] rounded-xl p-4 sm:p-6">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                 <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
                   Overview
                 </h2>
                 <span className="text-[11px] text-[#64748B]">Self-declared</span>
               </div>
-              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+              <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#EEF3F8] text-sm">
                 {profile.specialty && (
-                  <div className="rounded-lg bg-[#F8FAFC] border border-[#EEF3F8] p-3">
-                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
-                      Speciality
-                    </dt>
+                  <div className="py-2.5 first:pt-0 last:pb-0 sm:py-0 sm:pr-5">
+                    <dt className="text-xs text-[#64748B]">Speciality</dt>
                     <dd className="font-semibold text-[#0F172A] mt-0.5 break-words">
                       {profile.specialty}
                     </dd>
                   </div>
                 )}
                 {profile.location && (
-                  <div className="rounded-lg bg-[#F8FAFC] border border-[#EEF3F8] p-3">
-                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
-                      Location
-                    </dt>
+                  <div className="py-2.5 first:pt-0 last:pb-0 sm:py-0 sm:px-5">
+                    <dt className="text-xs text-[#64748B]">Location</dt>
                     <dd className="font-semibold text-[#0F172A] mt-0.5 break-words">
                       {profile.location}
                     </dd>
                   </div>
                 )}
                 {(profile.currentOrganization || profile.experienceYears !== undefined) && (
-                  <div className="rounded-lg bg-[#F8FAFC] border border-[#EEF3F8] p-3">
-                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">
-                      {profile.currentOrganization ? 'Current Practice' : 'Experience'}
+                  <div className="py-2.5 first:pt-0 last:pb-0 sm:py-0 sm:pl-5">
+                    <dt className="text-xs text-[#64748B]">
+                      {profile.currentOrganization ? 'Current practice' : 'Experience'}
                     </dt>
                     <dd className="font-semibold text-[#0F172A] mt-0.5 break-words">
                       {profile.currentOrganization || `${profile.experienceYears} years (self-declared)`}
@@ -518,10 +517,10 @@ export function ProfileView({
               <h2 className="font-display text-base sm:text-lg font-semibold text-[#0F172A]">
                 Expertise
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 text-sm">
                 {profile.subSpecialties && profile.subSpecialties.length > 0 && (
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-1">
+                    <h3 className="text-xs font-medium text-[#64748B] mb-1">
                       Sub-specialties
                     </h3>
                     <p className="text-[#334155] leading-relaxed break-words">
@@ -531,8 +530,8 @@ export function ProfileView({
                 )}
                 {profile.skills && profile.skills.length > 0 && (
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-1">
-                      Skills &amp; Areas of Focus
+                    <h3 className="text-xs font-medium text-[#64748B] mb-1">
+                      Skills &amp; areas of focus
                     </h3>
                     <p className="text-[#334155] leading-relaxed break-words">
                       {profile.skills.join(' · ')}
@@ -541,8 +540,8 @@ export function ProfileView({
                 )}
                 {profile.languages && profile.languages.length > 0 && (
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-1">
-                      Languages Spoken
+                    <h3 className="text-xs font-medium text-[#64748B] mb-1">
+                      Languages spoken
                     </h3>
                     <p className="text-[#334155] leading-relaxed break-words">
                       {profile.languages.join(' · ')}
@@ -583,7 +582,7 @@ export function ProfileView({
                 key={post.postId}
                 post={post}
                 isLiked={likedPostIds.has(post.postId)}
-                comments={commentsByPost[post.postId] ?? []}
+                comments={commentsByPost[post.postId] ?? EMPTY_COMMENTS}
                 isSignedIn={isSignedIn}
                 isSuspended={isSuspended}
                 currentUid={currentUid}
