@@ -34,6 +34,39 @@ interface ProfileViewProps {
   onMessage: (targetUid: string) => void;
 }
 
+export function ProfileSkeleton() {
+  return (
+    <main
+      aria-busy="true"
+      aria-label="Loading profile"
+      className="max-w-[1000px] mx-auto px-4 sm:px-6 py-6 lg:py-8 space-y-6"
+    >
+      <section className="bg-white border border-[#DCE4EE] rounded-xl overflow-hidden animate-pulse">
+        <div className="h-36 sm:h-48 bg-[#E2EBF6]" />
+        <div className="px-6 pb-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 relative z-10 mb-4">
+            <div className="w-24 h-24 rounded-full bg-[#DCE4EE] ring-4 ring-white shrink-0" />
+            <div className="h-9 w-28 rounded-lg bg-[#E2EBF6]" />
+          </div>
+          <div className="h-7 w-52 max-w-full rounded bg-[#E2EBF6]" />
+          <div className="h-4 w-72 max-w-full rounded bg-[#EEF3F8] mt-2.5" />
+          <div className="h-4 w-60 max-w-full rounded bg-[#EEF3F8] mt-2" />
+        </div>
+        <div className="flex items-center gap-6 px-6 py-3.5 border-t border-[#DCE4EE]">
+          <div className="h-4 w-24 rounded bg-[#E2EBF6]" />
+          <div className="h-4 w-16 rounded bg-[#EEF3F8]" />
+          <div className="h-4 w-24 rounded bg-[#EEF3F8]" />
+        </div>
+      </section>
+      <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-3 animate-pulse">
+        <div className="h-5 w-20 rounded bg-[#E2EBF6]" />
+        <div className="h-4 w-full rounded bg-[#EEF3F8]" />
+        <div className="h-4 w-4/5 rounded bg-[#EEF3F8]" />
+      </section>
+    </main>
+  );
+}
+
 export function ProfileView({
   profile,
   isOwnProfile,
@@ -71,6 +104,11 @@ export function ProfileView({
     (profile.surgeriesCount !== undefined ||
       profile.proceduresCount !== undefined ||
       profile.otherMetricsCount !== undefined);
+
+  const displayedConnectionsCount =
+    isOwnProfile && !connectionsLoading
+      ? connections.length
+      : connections.length || profile.connectionsCount || 0;
 
   const renderConnectionButton = () => {
     if (isOwnProfile) {
@@ -219,7 +257,7 @@ export function ProfileView({
           )}
         </div>
 
-        <div className="px-6 pb-6">
+        <div className="px-4 sm:px-6 pb-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 relative z-10 mb-4">
             <Avatar
               src={profile.photoUrl}
@@ -230,9 +268,11 @@ export function ProfileView({
             <div className="pb-1">{renderConnectionButton()}</div>
           </div>
 
-          <h1 className="font-display text-2xl font-bold text-[#0F172A]">{profile.name}</h1>
+          <h1 className="font-display text-2xl font-bold text-[#0F172A] break-words">
+            {profile.name || 'Member'}
+          </h1>
           {profile.headline && (
-            <p className="text-base text-[#334155] mt-1">{profile.headline}</p>
+            <p className="text-base text-[#334155] mt-1 break-words">{profile.headline}</p>
           )}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#64748B] mt-2">
             <span>{isDoctor ? 'Healthcare Professional' : 'General User'}</span>
@@ -249,7 +289,7 @@ export function ProfileView({
               </>
             )}
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{connections.length || profile.connectionsCount || 0} connections</span>
+            <span className="tabular-nums">{displayedConnectionsCount} connections</span>
             <span aria-hidden="true">·</span>
             <span>Self-declared</span>
           </div>
@@ -287,11 +327,15 @@ export function ProfileView({
         </div>
 
         {/* Navigation Tabs */}
-        <div role="tablist" aria-label="Profile sections" className="flex items-center gap-6 px-6 border-t border-[#DCE4EE]">
+        <div
+          role="tablist"
+          aria-label="Profile sections"
+          className="flex items-center gap-3 sm:gap-6 px-3 sm:px-6 border-t border-[#DCE4EE] overflow-x-auto"
+        >
           {[
-            { id: 'about', label: 'About & Details' },
+            { id: 'about', label: 'About' },
             { id: 'posts', label: `Posts (${authoredPosts.length})` },
-            { id: 'connections', label: `Connections (${isOwnProfile ? connections.length : profile.connectionsCount || 0})` },
+            { id: 'connections', label: `Connections (${displayedConnectionsCount})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -299,13 +343,20 @@ export function ProfileView({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id as 'about' | 'posts' | 'connections')}
-              className={`py-3.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`py-3 sm:py-3.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab.id
                   ? 'border-[#0B5ED7] text-[#0B5ED7]'
                   : 'border-transparent text-[#475569] hover:text-[#0F172A]'
               }`}
             >
-              {tab.label}
+              {tab.id === 'about' ? (
+                <>
+                  <span className="sm:hidden">About</span>
+                  <span className="hidden sm:inline">About &amp; Details</span>
+                </>
+              ) : (
+                tab.label
+              )}
             </button>
           ))}
         </div>

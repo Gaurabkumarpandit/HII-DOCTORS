@@ -149,7 +149,44 @@ import {
   filterFeedPosts,
   rankSuggestedProfiles,
 } from './utils/validation';
+import {
+  buildProfileFormInstanceKey,
+  resolveOnboardingGateState,
+  shouldShowProfileSkeleton,
+  type ProfileHydrationStatus,
+} from './utils/profileForm';
 import { applyDocumentSeo, resetDefaultSeo } from './utils/seoBlogs';
+
+const PENDING_ROLE_STORAGE_KEY = 'hiidoctors_pending_role';
+
+function readPendingRole(): AccountType | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.sessionStorage.getItem(PENDING_ROLE_STORAGE_KEY);
+    if (raw === 'doctor' || raw === 'user') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingRole(role: AccountType): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.sessionStorage.setItem(PENDING_ROLE_STORAGE_KEY, role);
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
+function clearPendingRole(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.sessionStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
 
 function mergeByKey<T>(seed: T[], live: T[], keyFn: (item: T) => string): T[] {
   const map = new Map<string, T>();
@@ -190,8 +227,9 @@ function HiiDoctorsApp() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentProfile, setCurrentProfile] = useState<PublicProfile | null>(null);
+  const [currentProfileStatus, setCurrentProfileStatus] = useState<ProfileHydrationStatus>('idle');
   const [adminAccess, setAdminAccess] = useState<AdminAccess>(DENIED_ADMIN_ACCESS);
-  const [pendingRole, setPendingRole] = useState<AccountType>('doctor');
+  const [pendingRole, setPendingRole] = useState<AccountType | null>(() => readPendingRole());
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [deletionJob, setDeletionJob] = useState<ServerAccountDeletionJob | null>(null);
@@ -247,6 +285,7 @@ function HiiDoctorsApp() {
   const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(
     initialRoute.profileUid ?? null
   );
+  const [targetProfileLoading, setTargetProfileLoading] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(initialRoute.orgId ?? null);
   const [hashtagFilter, setHashtagFilter] = useState('');
   const [reportTarget, setReportTarget] = useState<{
@@ -259,6 +298,9 @@ function HiiDoctorsApp() {
   const inFlightLikeIdsRef = useRef<Set<string>>(new Set());
   const checkedLikeKeysRef = useRef<Set<string>>(new Set());
   const publicDataLoadedRef = useRef(false);
+  const authSeqRef = useRef(0);
+  const inFlightProfileUidsRef = useRef<Set<string>>(new Set());
+  const missingProfileUidsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return () => {
@@ -405,83 +447,176 @@ function HiiDoctorsApp() {
     };
   }, [currentUser?.uid, selectedOrgId]);
 
-  // Firebase Auth listener
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
-      setAuthReady(true);
-      if (!user) {
-        setCurrentProfile(null);
-        setAdminAccess(DENIED_ADMIN_ACCESS);
-        setConnections([]);
-        setConnectionsLoading(false);
-        setFollows(new Set());
-        setLikedPostIds(new Set());
-        checkedLikeKeysRef.current.clear();
-        setNotifications([]);
-        setNotifsCursor(null);
-        setNotifsHasMore(false);
-        setReports([]);
-        setReportsCursor(null);
-        setReportsHasMore(false);
-        setConversations([]);
-        setActiveMessages([]);
-        setActiveRecipientUid(null);
-        setIsActiveOrgAdmin(false);
-        return;
-      }
-
-      setConnectionsLoading(true);
-      try {
-        const [myProf, myConns, myFollows, myNotifsRes, myAdmin] = await Promise.all([
-          fetchUserProfile(user.uid).catch(() => null),
-          fetchUserConnections(user.uid).catch(() => [] as ConnectionRecord[]),
-          fetchUserFollows(user.uid).catch(() => [] as string[]),
-          fetchNotificationsPage(user.uid, 25).catch(() => ({ items: [] as AppNotification[], cursor: null, hasMore: false })),
-          fetchAdminAccess(user.uid).catch(() => DENIED_ADMIN_ACCESS),
-        ]);
+  const loadCurrentUserProfile = async (uid: string, seq: number) => {
+    setCurrentProfileStatus('loading');
+    try {
+      const myProf = await fetchUserProfile(uid);
+      if (authSeqRef.current !== seq) return;
+      if (myProf) {
         setCurrentProfile(myProf);
-        setAdminAccess(myAdmin);
-        setConnections(myConns);
-        setConnectionsLoading(false);
-        setFollows(new Set(myFollows));
-        setNotifications(
-          [...myNotifsRes.items].sort((a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt))
-        );
-        setNotifsCursor(myNotifsRes.cursor);
-        setNotifsHasMore(myNotifsRes.hasMore);
-        if (myProf) {
-          setPublicProfiles((prev) => mergeByKey(prev, [myProf], (p) => p.uid));
-          if (!myProf.onboardingCompleted) {
-            navigateTo({ view: 'onboarding' }, { replace: true });
-          }
+        setCurrentProfileStatus('loaded');
+        missingProfileUidsRef.current.delete(uid);
+        setPublicProfiles((prev) => mergeByKey(prev, [myProf], (p) => p.uid));
+        if (myProf.onboardingCompleted) {
+          clearPendingRole();
+          setPendingRole(null);
         } else {
           navigateTo({ view: 'onboarding' }, { replace: true });
         }
-        if (myAdmin.isAdmin || myAdmin.isModerator) {
-          const reportsRes = await fetchAdminReportsPage(30).catch(() => ({
-            items: [] as ModerationReport[],
-            cursor: null,
-            hasMore: false,
-          }));
-          setReports(reportsRes.items);
-          setReportsCursor(reportsRes.cursor);
-          setReportsHasMore(reportsRes.hasMore);
-        } else {
-          setReports([]);
-          setReportsCursor(null);
-          setReportsHasMore(false);
-        }
-      } catch (err) {
-        setConnectionsLoading(false);
-        if (import.meta.env.DEV) {
-          console.warn('Error loading authenticated user data:', err);
-        }
+      } else {
+        setCurrentProfile(null);
+        setCurrentProfileStatus('missing');
+        navigateTo({ view: 'onboarding' }, { replace: true });
       }
+    } catch (err) {
+      if (authSeqRef.current !== seq) return;
+      // Preserve error state instead of masking transient network errors as a missing profile.
+      setCurrentProfileStatus('error');
+      if (import.meta.env.DEV) {
+        console.warn('Error loading authenticated user profile:', err);
+      }
+    }
+  };
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      const seq = ++authSeqRef.current;
+      setCurrentUser(user);
+      setAuthReady(true);
+
+      // Clear previous account data immediately so account switches never leak state.
+      setCurrentProfile(null);
+      setAdminAccess(DENIED_ADMIN_ACCESS);
+      setConnections([]);
+      setFollows(new Set());
+      setLikedPostIds(new Set());
+      checkedLikeKeysRef.current.clear();
+      setNotifications([]);
+      setNotifsCursor(null);
+      setNotifsHasMore(false);
+      setReports([]);
+      setReportsCursor(null);
+      setReportsHasMore(false);
+      setConversations([]);
+      setActiveMessages([]);
+      setIsActiveOrgAdmin(false);
+      inFlightProfileUidsRef.current.clear();
+      missingProfileUidsRef.current.clear();
+
+      if (!user) {
+        setCurrentProfileStatus('idle');
+        setConnectionsLoading(false);
+        setActiveRecipientUid(null);
+        clearPendingRole();
+        setPendingRole(null);
+        return;
+      }
+
+      // 1) Fetch own profile independently so the profile header & editor resolve in 1 fast read
+      //    without waiting on slower secondary collections (connections, follows, notifications, admins).
+      void loadCurrentUserProfile(user.uid, seq);
+
+      // 2) Fetch secondary account data concurrently in the background.
+      setConnectionsLoading(true);
+      Promise.all([
+        fetchUserConnections(user.uid).catch(() => [] as ConnectionRecord[]),
+        fetchUserFollows(user.uid).catch(() => [] as string[]),
+        fetchNotificationsPage(user.uid, 25).catch(() => ({
+          items: [] as AppNotification[],
+          cursor: null,
+          hasMore: false,
+        })),
+        fetchAdminAccess(user.uid).catch(() => DENIED_ADMIN_ACCESS),
+      ])
+        .then(async ([myConns, myFollows, myNotifsRes, myAdmin]) => {
+          if (authSeqRef.current !== seq) return;
+          setAdminAccess(myAdmin);
+          setConnections(myConns);
+          setConnectionsLoading(false);
+          setFollows(new Set(myFollows));
+          setNotifications(
+            [...myNotifsRes.items].sort(
+              (a, b) => getTimestampValue(b.createdAt) - getTimestampValue(a.createdAt)
+            )
+          );
+          setNotifsCursor(myNotifsRes.cursor);
+          setNotifsHasMore(myNotifsRes.hasMore);
+          if (myAdmin.isAdmin || myAdmin.isModerator) {
+            const reportsRes = await fetchAdminReportsPage(30).catch(() => ({
+              items: [] as ModerationReport[],
+              cursor: null,
+              hasMore: false,
+            }));
+            if (authSeqRef.current !== seq) return;
+            setReports(reportsRes.items);
+            setReportsCursor(reportsRes.cursor);
+            setReportsHasMore(reportsRes.hasMore);
+          } else {
+            setReports([]);
+            setReportsCursor(null);
+            setReportsHasMore(false);
+          }
+        })
+        .catch((err) => {
+          if (authSeqRef.current !== seq) return;
+          setConnectionsLoading(false);
+          if (import.meta.env.DEV) {
+            console.warn('Error loading authenticated user data:', err);
+          }
+        });
     });
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Deduplicated on-demand fetch when opening a direct link to another user's profile not in the first page.
+  // Own profile reuses currentProfile directly (zero duplicate reads).
+  useEffect(() => {
+    if (activeView !== 'profile' || !selectedProfileUid) {
+      setTargetProfileLoading(false);
+      return;
+    }
+    if (currentUser && selectedProfileUid === currentUser.uid) {
+      setTargetProfileLoading(false);
+      return;
+    }
+    if (publicProfiles.some((p) => p.uid === selectedProfileUid)) {
+      setTargetProfileLoading(false);
+      return;
+    }
+    if (
+      inFlightProfileUidsRef.current.has(selectedProfileUid) ||
+      missingProfileUidsRef.current.has(selectedProfileUid)
+    ) {
+      return;
+    }
+
+    const uidToFetch = selectedProfileUid;
+    inFlightProfileUidsRef.current.add(uidToFetch);
+    setTargetProfileLoading(true);
+    let cancelled = false;
+
+    fetchUserProfile(uidToFetch)
+      .then((prof) => {
+        if (prof) {
+          setPublicProfiles((prev) => mergeByKey(prev, [prof], (p) => p.uid));
+        } else {
+          missingProfileUidsRef.current.add(uidToFetch);
+        }
+      })
+      .catch(() => {
+        // Keep silent; UI shows retry/not-found fallback cleanly.
+      })
+      .finally(() => {
+        inFlightProfileUidsRef.current.delete(uidToFetch);
+        if (!cancelled) setTargetProfileLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, selectedProfileUid, currentUser, publicProfiles]);
 
   // Hydrate true liked-post state from Firestore so refresh/other devices stay in sync
   useEffect(() => {
@@ -623,6 +758,7 @@ function HiiDoctorsApp() {
 
   const handleSignInWithRole = async (role: AccountType) => {
     setPendingRole(role);
+    savePendingRole(role);
     setAuthError(null);
     setAuthLoading(true);
     try {
@@ -663,8 +799,15 @@ function HiiDoctorsApp() {
       updatedAt: Date.now(),
     };
     setCurrentProfile(updated);
+    setCurrentProfileStatus('loaded');
+    missingProfileUidsRef.current.delete(currentUser.uid);
+    clearPendingRole();
+    setPendingRole(null);
     setPublicProfiles((prev) => mergeByKey(prev, [updated], (p) => p.uid));
-    navigateTo({ view: 'feed' }, { replace: true });
+    navigateTo(
+      isNew ? { view: 'feed' } : { view: 'profile', profileUid: currentUser.uid },
+      { replace: true }
+    );
     showToast(isNew ? 'Profile created successfully.' : 'Profile updated.');
   };
 
@@ -1561,13 +1704,33 @@ function HiiDoctorsApp() {
     return publicProfiles.find((p) => p.uid === uid) ?? null;
   }, [selectedProfileUid, currentUser, currentProfile, publicProfiles]);
 
+  const activeProfilePosts = useMemo(() => {
+    if (!activeProfile) return [];
+    return posts.filter((p) => p.authorUid === activeProfile.uid);
+  }, [activeProfile, posts]);
+
+  const ownAcceptedConnectionProfiles = useMemo(() => {
+    if (!currentUser || !activeProfile || activeProfile.uid !== currentUser.uid) return [];
+    return connections
+      .filter((c) => c.status === 'accepted')
+      .map((c) => {
+        const other = c.requesterUid === currentUser.uid ? c.addresseeUid : c.requesterUid;
+        return publicProfiles.find((p) => p.uid === other);
+      })
+      .filter((p): p is PublicProfile => Boolean(p));
+  }, [currentUser, activeProfile, connections, publicProfiles]);
+
   const activeOrg = useMemo(() => {
     if (!selectedOrgId) return null;
     return organizations.find((o) => o.orgId === selectedOrgId) ?? null;
   }, [selectedOrgId, organizations]);
 
+  const isMobileThreadRoute = activeView === 'messages' && Boolean(currentUser && activeRecipientUid);
+
   const isPublicInstantView =
     activeView === 'feed' ||
+    activeView === 'profile' ||
+    activeView === 'onboarding' ||
     activeView === 'blogs' ||
     activeView === 'privacy' ||
     activeView === 'terms' ||
@@ -1643,7 +1806,27 @@ function HiiDoctorsApp() {
         }
       >
 
-      {activeView === 'onboarding' && !currentUser && (
+      {activeView === 'onboarding' && !authReady && (
+        <div
+          aria-busy="true"
+          aria-label="Loading profile editor"
+          className="max-w-[760px] mx-auto px-4 sm:px-6 py-10"
+        >
+          <div className="bg-white border border-[#DCE4EE] rounded-xl p-6 sm:p-8 space-y-6 animate-pulse">
+            <div className="pb-6 border-b border-[#DCE4EE] space-y-2">
+              <div className="h-7 w-48 rounded bg-[#E2EBF6]" />
+              <div className="h-4 w-72 max-w-full rounded bg-[#EEF3F8]" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="h-10 rounded-lg bg-[#EEF3F8]" />
+              <div className="h-10 rounded-lg bg-[#EEF3F8]" />
+            </div>
+            <div className="h-24 rounded-lg bg-[#EEF3F8]" />
+          </div>
+        </div>
+      )}
+
+      {activeView === 'onboarding' && authReady && !currentUser && (
         <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
           <h1 className="font-display text-2xl font-bold text-[#0F172A]">Sign in to create your profile</h1>
           <p className="text-sm text-[#64748B]">
@@ -1659,26 +1842,83 @@ function HiiDoctorsApp() {
         </main>
       )}
 
-      {activeView === 'onboarding' && currentUser && (
-        <OnboardingView
-          uid={currentUser.uid}
-          email={currentUser.email || ''}
-          initialName={currentUser.displayName || ''}
-          initialPhotoUrl={currentUser.photoURL || ''}
-          initialRole={pendingRole}
-          existingProfile={currentProfile}
-          settings={settings}
-          isSuspended={isSuspended}
-          onComplete={handleCompleteOnboarding}
-          onCancel={() =>
-            navigateTo(
-              currentProfile?.onboardingCompleted
-                ? { view: 'profile', profileUid: currentUser.uid }
-                : { view: 'feed' }
-            )
-          }
-        />
-      )}
+      {activeView === 'onboarding' && authReady && currentUser && (() => {
+        const gate = resolveOnboardingGateState({
+          hasCurrentUser: true,
+          profileStatus: currentProfileStatus,
+          hasExistingProfile: Boolean(currentProfile && currentProfile.uid === currentUser.uid),
+        });
+        if (gate === 'loading') {
+          return (
+            <div
+              aria-busy="true"
+              aria-label="Loading profile editor"
+              className="max-w-[760px] mx-auto px-4 sm:px-6 py-10"
+            >
+              <div className="bg-white border border-[#DCE4EE] rounded-xl p-6 sm:p-8 space-y-6 animate-pulse">
+                <div className="pb-6 border-b border-[#DCE4EE] space-y-2">
+                  <div className="h-7 w-48 rounded bg-[#E2EBF6]" />
+                  <div className="h-4 w-72 max-w-full rounded bg-[#EEF3F8]" />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="h-10 rounded-lg bg-[#EEF3F8]" />
+                  <div className="h-10 rounded-lg bg-[#EEF3F8]" />
+                </div>
+                <div className="h-24 rounded-lg bg-[#EEF3F8]" />
+              </div>
+            </div>
+          );
+        }
+        if (gate === 'error') {
+          return (
+            <main className="max-w-[600px] mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+              <h1 className="font-display text-xl font-bold text-[#0F172A]">
+                Unable to load your profile
+              </h1>
+              <p className="text-sm text-[#64748B]">
+                Please check your connection and try again so your existing profile settings are preserved.
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void loadCurrentUserProfile(currentUser.uid, authSeqRef.current)}
+                  className="px-5 py-2.5 rounded-lg bg-[#0B5ED7] text-white text-sm font-medium hover:bg-[#084298] cursor-pointer"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ view: 'feed' })}
+                  className="px-5 py-2.5 rounded-lg border border-[#CBD5E1] text-[#334155] text-sm font-medium hover:bg-[#F4F7FB] cursor-pointer"
+                >
+                  Back to Feed
+                </button>
+              </div>
+            </main>
+          );
+        }
+        const verifiedProfile =
+          currentProfile && currentProfile.uid === currentUser.uid ? currentProfile : null;
+        return (
+          <OnboardingView
+            key={buildProfileFormInstanceKey(currentUser.uid, verifiedProfile)}
+            uid={currentUser.uid}
+            email={currentUser.email || ''}
+            initialRole={pendingRole}
+            existingProfile={verifiedProfile}
+            settings={settings}
+            isSuspended={isSuspended}
+            onComplete={handleCompleteOnboarding}
+            onCancel={() =>
+              navigateTo(
+                verifiedProfile?.onboardingCompleted
+                  ? { view: 'profile', profileUid: currentUser.uid }
+                  : { view: 'feed' }
+              )
+            }
+          />
+        );
+      })()}
 
       {activeView === 'feed' && (
         <FeedView
@@ -1890,9 +2130,53 @@ function HiiDoctorsApp() {
         />
       )}
 
-      {activeView === 'profile' && !activeProfile && (
-        <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
-          {feedLoading ? 'Loading profile...' : (
+      {activeView === 'profile' && !activeProfile && (() => {
+        const isViewingOwn = Boolean(
+          currentUser && (!selectedProfileUid || selectedProfileUid === currentUser.uid)
+        );
+        const showSkeleton = shouldShowProfileSkeleton({
+          hasActiveProfile: false,
+          authReady,
+          isLoadingOwnProfile:
+            isViewingOwn &&
+            (currentProfileStatus === 'idle' || currentProfileStatus === 'loading'),
+          isLoadingTargetProfile: targetProfileLoading,
+          feedLoading,
+        });
+        if (showSkeleton) {
+          return (
+            <main
+              aria-busy="true"
+              aria-label="Loading profile"
+              className="max-w-[1000px] mx-auto px-4 sm:px-6 py-6 lg:py-8 space-y-6"
+            >
+              <section className="bg-white border border-[#DCE4EE] rounded-xl overflow-hidden animate-pulse">
+                <div className="h-36 sm:h-48 bg-[#E2EBF6]" />
+                <div className="px-4 sm:px-6 pb-6">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 relative z-10 mb-4">
+                    <div className="w-24 h-24 rounded-full bg-[#DCE4EE] ring-4 ring-white shrink-0" />
+                    <div className="h-9 w-28 rounded-lg bg-[#E2EBF6]" />
+                  </div>
+                  <div className="h-7 w-52 max-w-full rounded bg-[#E2EBF6]" />
+                  <div className="h-4 w-72 max-w-full rounded bg-[#EEF3F8] mt-2.5" />
+                  <div className="h-4 w-60 max-w-full rounded bg-[#EEF3F8] mt-2" />
+                </div>
+                <div className="flex items-center gap-6 px-4 sm:px-6 py-3.5 border-t border-[#DCE4EE]">
+                  <div className="h-4 w-24 rounded bg-[#E2EBF6]" />
+                  <div className="h-4 w-16 rounded bg-[#EEF3F8]" />
+                  <div className="h-4 w-24 rounded bg-[#EEF3F8]" />
+                </div>
+              </section>
+              <section className="bg-white border border-[#DCE4EE] rounded-xl p-6 space-y-3 animate-pulse">
+                <div className="h-5 w-20 rounded bg-[#E2EBF6]" />
+                <div className="h-4 w-full rounded bg-[#EEF3F8]" />
+                <div className="h-4 w-4/5 rounded bg-[#EEF3F8]" />
+              </section>
+            </main>
+          );
+        }
+        return (
+          <main className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[#64748B]">
             <div className="space-y-3">
               <p>{currentUser ? 'Profile not found.' : 'Sign in to view your profile.'}</p>
               <button
@@ -1903,9 +2187,9 @@ function HiiDoctorsApp() {
                 {currentUser ? 'Back to Feed' : 'Sign In'}
               </button>
             </div>
-          )}
-        </main>
-      )}
+          </main>
+        );
+      })()}
 
       {activeView === 'profile' && activeProfile && (
         <ProfileView
@@ -1922,18 +2206,8 @@ function HiiDoctorsApp() {
           }
           connectionsLoading={connectionsLoading}
           isFollowing={follows.has(`user:${activeProfile.uid}`)}
-          authoredPosts={posts.filter((p) => p.authorUid === activeProfile.uid)}
-          connections={
-            currentUser && activeProfile.uid === currentUser.uid
-              ? connections
-                  .filter((c) => c.status === 'accepted')
-                  .map((c) => {
-                    const other = c.requesterUid === currentUser.uid ? c.addresseeUid : c.requesterUid;
-                    return publicProfiles.find((p) => p.uid === other);
-                  })
-                  .filter((p): p is PublicProfile => Boolean(p))
-              : []
-          }
+          authoredPosts={activeProfilePosts}
+          connections={ownAcceptedConnectionProfiles}
           likedPostIds={likedPostIds}
           commentsByPost={commentsByPost}
           onEditProfile={() => navigateTo({ view: 'onboarding' })}
@@ -2044,16 +2318,20 @@ function HiiDoctorsApp() {
       </Suspense>
       </div>
 
-      <Footer
-        onNavigate={handleNavigate}
-        onOpenCookiePreferences={() => setCookieBannerVisible(true)}
-      />
+      <div className={isMobileThreadRoute ? 'hidden md:block' : ''}>
+        <Footer
+          onNavigate={handleNavigate}
+          onOpenCookiePreferences={() => setCookieBannerVisible(true)}
+        />
+      </div>
 
-      <CookieConsentBanner
-        visible={cookieBannerVisible}
-        onChoose={handleCookieConsentChoice}
-        onNavigate={handleNavigate}
-      />
+      <div className={isMobileThreadRoute ? 'hidden md:block' : ''}>
+        <CookieConsentBanner
+          visible={cookieBannerVisible}
+          onChoose={handleCookieConsentChoice}
+          onNavigate={handleNavigate}
+        />
+      </div>
 
       {reportTarget && (
         <ReportModal

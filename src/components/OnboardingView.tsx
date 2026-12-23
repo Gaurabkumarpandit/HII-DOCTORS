@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import type { AccountType, PlatformSettings, PublicProfile } from '../types';
 import { formatUserErrorMessage } from '../firebase';
+import { buildInitialProfileFormState } from '../utils/profileForm';
 import {
   parseCommaTags,
   showsClinicalMetricsForSpecialty,
@@ -13,9 +14,7 @@ import {
 interface OnboardingViewProps {
   uid: string;
   email: string;
-  initialName: string;
-  initialPhotoUrl: string;
-  initialRole: AccountType;
+  initialRole: AccountType | null;
   existingProfile: PublicProfile | null;
   settings: PlatformSettings;
   isSuspended?: boolean;
@@ -23,9 +22,38 @@ interface OnboardingViewProps {
   onCancel: () => void;
 }
 
+export function OnboardingSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Loading profile editor"
+      className="max-w-[760px] mx-auto px-4 sm:px-6 py-10"
+    >
+      <div className="bg-white border border-[#DCE4EE] rounded-xl p-6 sm:p-8 space-y-6 animate-pulse">
+        <div className="pb-6 border-b border-[#DCE4EE] space-y-2">
+          <div className="h-7 w-48 rounded bg-[#E2EBF6]" />
+          <div className="h-4 w-72 max-w-full rounded bg-[#EEF3F8]" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <div className="h-4 w-24 rounded bg-[#E2EBF6]" />
+            <div className="h-10 w-full rounded-lg bg-[#EEF3F8]" />
+          </div>
+          <div className="space-y-2">
+            <div className="h-4 w-32 rounded bg-[#E2EBF6]" />
+            <div className="h-10 w-full rounded-lg bg-[#EEF3F8]" />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div className="h-4 w-28 rounded bg-[#E2EBF6]" />
+          <div className="h-24 w-full rounded-lg bg-[#EEF3F8]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function OnboardingView({
-  initialName,
-  initialPhotoUrl,
   initialRole,
   existingProfile,
   settings,
@@ -33,47 +61,45 @@ export function OnboardingView({
   onComplete,
   onCancel,
 }: OnboardingViewProps) {
-  const [role, setRole] = useState<AccountType>(existingProfile?.accountType ?? initialRole);
+  const [initialState] = useState(() =>
+    buildInitialProfileFormState({ existingProfile, pendingRole: initialRole })
+  );
+  const isEditingExisting = Boolean(existingProfile);
+  const [role, setRole] = useState<AccountType>(initialState.role);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [termsAccepted, setTermsAccepted] = useState(Boolean(existingProfile?.onboardingCompleted));
+  const [termsAccepted, setTermsAccepted] = useState(initialState.termsAccepted);
 
-  // Common fields
-  const [name, setName] = useState(existingProfile?.name || initialName || '');
-  const [photoUrl, setPhotoUrl] = useState(existingProfile?.photoUrl || initialPhotoUrl || '');
-  const [coverUrl, setCoverUrl] = useState(existingProfile?.coverUrl || '');
-  const [location, setLocation] = useState(existingProfile?.location || '');
-  const [about, setAbout] = useState(existingProfile?.about || '');
+  // Common fields — strictly from persisted profile or empty (never hardcoded defaults or Google name overrides)
+  const [name, setName] = useState(initialState.name);
+  const [photoUrl, setPhotoUrl] = useState(initialState.photoUrl);
+  const [coverUrl, setCoverUrl] = useState(initialState.coverUrl);
+  const [location, setLocation] = useState(initialState.location);
+  const [about, setAbout] = useState(initialState.about);
 
   // Doctor Step 1
-  const [headline, setHeadline] = useState(existingProfile?.headline || '');
-  const [currentPosition, setCurrentPosition] = useState(existingProfile?.currentPosition || '');
-  const [currentOrganization, setCurrentOrganization] = useState(existingProfile?.currentOrganization || '');
-  const [specialty, setSpecialty] = useState(existingProfile?.specialty || '');
-  const [subSpecialtiesText, setSubSpecialtiesText] = useState((existingProfile?.subSpecialties ?? []).join(', '));
-  const [experienceYears, setExperienceYears] = useState(
-    existingProfile?.experienceYears !== undefined ? String(existingProfile.experienceYears) : ''
-  );
-  const [education, setEducation] = useState(existingProfile?.education || '');
-  const [college, setCollege] = useState(existingProfile?.college || '');
-  const [languagesText, setLanguagesText] = useState((existingProfile?.languages ?? ['English']).join(', '));
+  const [headline, setHeadline] = useState(initialState.headline);
+  const [currentPosition, setCurrentPosition] = useState(initialState.currentPosition);
+  const [currentOrganization, setCurrentOrganization] = useState(initialState.currentOrganization);
+  const [specialty, setSpecialty] = useState(initialState.specialty);
+  const [subSpecialtiesText, setSubSpecialtiesText] = useState(initialState.subSpecialtiesText);
+  const [experienceYears, setExperienceYears] = useState(initialState.experienceYears);
+  const [education, setEducation] = useState(initialState.education);
+  const [college, setCollege] = useState(initialState.college);
+  const [languagesText, setLanguagesText] = useState(initialState.languagesText);
 
   // Doctor Step 2
-  const [achievements, setAchievements] = useState(existingProfile?.achievements || '');
-  const [skillsText, setSkillsText] = useState((existingProfile?.skills ?? []).join(', '));
-  const [surgeriesCount, setSurgeriesCount] = useState(
-    existingProfile?.surgeriesCount !== undefined ? String(existingProfile.surgeriesCount) : ''
-  );
-  const [proceduresCount, setProceduresCount] = useState(
-    existingProfile?.proceduresCount !== undefined ? String(existingProfile.proceduresCount) : ''
-  );
-  const [contactWebsite, setContactWebsite] = useState(existingProfile?.contactWebsite || '');
+  const [achievements, setAchievements] = useState(initialState.achievements);
+  const [skillsText, setSkillsText] = useState(initialState.skillsText);
+  const [surgeriesCount, setSurgeriesCount] = useState(initialState.surgeriesCount);
+  const [proceduresCount, setProceduresCount] = useState(initialState.proceduresCount);
+  const [contactWebsite, setContactWebsite] = useState(initialState.contactWebsite);
 
   // General User fields
-  const [age, setAge] = useState(existingProfile?.age !== undefined ? String(existingProfile.age) : '');
-  const [gender, setGender] = useState(existingProfile?.gender || '');
-  const [linkedinUrl, setLinkedinUrl] = useState(existingProfile?.linkedinUrl || '');
+  const [age, setAge] = useState(initialState.age);
+  const [gender, setGender] = useState(initialState.gender);
+  const [linkedinUrl, setLinkedinUrl] = useState(initialState.linkedinUrl);
 
   const showMetrics = showsClinicalMetricsForSpecialty(specialty, parseCommaTags(subSpecialtiesText));
 
@@ -205,7 +231,7 @@ export function OnboardingView({
               All information on HIIDOCTORS is self-declared with no external credential verification.
             </p>
           </div>
-          {!existingProfile?.onboardingCompleted && (
+          {!isEditingExisting ? (
             <div className="flex items-center gap-1 p-1 bg-[#EEF3F8] rounded-lg self-start">
               <button
                 type="button"
@@ -226,6 +252,10 @@ export function OnboardingView({
                 General User
               </button>
             </div>
+          ) : (
+            <span className="self-start text-xs font-medium text-[#475569] bg-[#EEF3F8] px-3 py-1.5 rounded-lg whitespace-nowrap">
+              {role === 'doctor' ? 'Healthcare Professional' : 'General User'}
+            </span>
           )}
         </div>
 
@@ -262,7 +292,8 @@ export function OnboardingView({
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Dr. Priya Sharma"
+                      placeholder="Enter your full name"
+                      autoComplete="off"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.name && <p className="text-xs text-[#B91C1C] mt-1">{errors.name}</p>}
@@ -274,7 +305,7 @@ export function OnboardingView({
                       type="text"
                       value={headline}
                       onChange={(e) => setHeadline(e.target.value)}
-                      placeholder="Cardiologist at Sunrise Hospital"
+                      placeholder="e.g., Specialty and current role"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.headline && <p className="text-xs text-[#B91C1C] mt-1">{errors.headline}</p>}
@@ -289,7 +320,7 @@ export function OnboardingView({
                       type="text"
                       value={currentPosition}
                       onChange={(e) => setCurrentPosition(e.target.value)}
-                      placeholder="Senior Consultant"
+                      placeholder="Enter your current title or position"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.currentPosition && <p className="text-xs text-[#B91C1C] mt-1">{errors.currentPosition}</p>}
@@ -301,7 +332,7 @@ export function OnboardingView({
                       type="text"
                       value={currentOrganization}
                       onChange={(e) => setCurrentOrganization(e.target.value)}
-                      placeholder="Sunrise Hospital"
+                      placeholder="Enter hospital, clinic, or organization"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.currentOrganization && <p className="text-xs text-[#B91C1C] mt-1">{errors.currentOrganization}</p>}
@@ -333,7 +364,7 @@ export function OnboardingView({
                       max={80}
                       value={experienceYears}
                       onChange={(e) => setExperienceYears(e.target.value)}
-                      placeholder="10"
+                      placeholder="e.g., 5"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.experienceYears && <p className="text-xs text-[#B91C1C] mt-1">{errors.experienceYears}</p>}
@@ -347,7 +378,7 @@ export function OnboardingView({
                     type="text"
                     value={subSpecialtiesText}
                     onChange={(e) => setSubSpecialtiesText(e.target.value)}
-                    placeholder="Interventional Cardiology, Echocardiography"
+                    placeholder="Comma-separated areas of focus"
                     className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                   />
                 </div>
@@ -360,7 +391,7 @@ export function OnboardingView({
                       type="text"
                       value={education}
                       onChange={(e) => setEducation(e.target.value)}
-                      placeholder="MBBS, MD, DM Cardiology"
+                      placeholder="e.g., MBBS, MD, MS"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.education && <p className="text-xs text-[#B91C1C] mt-1">{errors.education}</p>}
@@ -372,7 +403,7 @@ export function OnboardingView({
                       type="text"
                       value={college}
                       onChange={(e) => setCollege(e.target.value)}
-                      placeholder="AIIMS New Delhi"
+                      placeholder="Enter medical college or university"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                     {errors.college && <p className="text-xs text-[#B91C1C] mt-1">{errors.college}</p>}
@@ -387,7 +418,7 @@ export function OnboardingView({
                       type="text"
                       value={languagesText}
                       onChange={(e) => setLanguagesText(e.target.value)}
-                      placeholder="English, Hindi"
+                      placeholder="e.g., English"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                   </div>
@@ -398,7 +429,7 @@ export function OnboardingView({
                       type="text"
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
-                      placeholder="Bangalore, Karnataka"
+                      placeholder="City, State / Region"
                       className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                     />
                   </div>
@@ -437,7 +468,7 @@ export function OnboardingView({
                     type="text"
                     value={skillsText}
                     onChange={(e) => setSkillsText(e.target.value)}
-                    placeholder="3D Echocardiography, Heart Failure Clinics"
+                    placeholder="Comma-separated skills or areas of expertise"
                     className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                   />
                 </div>
@@ -610,6 +641,8 @@ export function OnboardingView({
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your full name"
+                  autoComplete="off"
                   className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                 />
                 {errors.name && <p className="text-xs text-[#B91C1C] mt-1">{errors.name}</p>}
@@ -621,7 +654,7 @@ export function OnboardingView({
                   type="text"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Bangalore, Karnataka"
+                  placeholder="City, State / Region"
                   className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0B5ED7]"
                 />
                 {errors.location && <p className="text-xs text-[#B91C1C] mt-1">{errors.location}</p>}
@@ -637,6 +670,7 @@ export function OnboardingView({
                   max={120}
                   value={age}
                   onChange={(e) => setAge(e.target.value)}
+                  placeholder="Enter your age"
                   className="w-full px-3.5 py-2 rounded-lg border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0B5ED7]"
                 />
                 {errors.age && <p className="text-xs text-[#B91C1C] mt-1">{errors.age}</p>}
