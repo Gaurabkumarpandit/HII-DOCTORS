@@ -2,12 +2,43 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getFunctions } from 'firebase/functions';
-import firebaseConfig from '../firebase-applet-config.json';
+import productionFallbackConfig from '../firebase-applet-config.json';
 import { initAppCheck } from './utils/appCheck';
+import {
+  formatFirebaseStartupSummary,
+  resolveFirebaseConfig,
+} from './utils/firebaseConfig';
 
-const app = initializeApp(firebaseConfig);
+const resolvedFirebase = resolveFirebaseConfig(
+  {
+    VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
+    VITE_FIRESTORE_DATABASE_ID: import.meta.env.VITE_FIRESTORE_DATABASE_ID,
+    VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
+    MODE: import.meta.env.MODE,
+  },
+  productionFallbackConfig
+);
+
+export const FIREBASE_RUNTIME_INFO = Object.freeze({
+  environment: resolvedFirebase.environment,
+  projectId: resolvedFirebase.config.projectId,
+  databaseId: resolvedFirebase.config.firestoreDatabaseId,
+  source: resolvedFirebase.source,
+});
+
+// Log active project & database ID only (never API keys or credentials).
+console.info(formatFirebaseStartupSummary(resolvedFirebase));
+
+const app = initializeApp(resolvedFirebase.config);
 initAppCheck(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = resolvedFirebase.isDefaultDatabase
+  ? getFirestore(app)
+  : getFirestore(app, resolvedFirebase.config.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const functions = getFunctions(
   app,
