@@ -797,7 +797,14 @@ function HiiDoctorsApp() {
 
   // Firebase Auth listener
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (user) => {
+        console.info(
+          '[HIIDOCTORS Auth Diagnostic] Auth state:',
+          user ? 'SIGNED_IN' : 'SIGNED_OUT',
+          user ? { uid: user.uid, emailVerified: user.emailVerified } : null
+        );
       const seq = ++authSeqRef.current;
       setCurrentUser(user);
       setAuthReady(true);
@@ -909,7 +916,13 @@ function HiiDoctorsApp() {
           if (authSeqRef.current !== seq) return;
           setAdminAccess(DENIED_ADMIN_ACCESS);
         });
-    });
+      },
+      (error) => {
+        console.error('[HIIDOCTORS Auth Diagnostic] Auth listener error:', error);
+        setAuthReady(true);
+        setAuthError(formatUserErrorMessage(error, 'Unable to restore your sign-in session.'));
+      }
+    );
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
