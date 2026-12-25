@@ -577,7 +577,9 @@ service cloud.firestore {
     // Public Non-PII Profiles
     // ------------------------------------------------------------------
     match /profiles/{uid} {
-      allow get: if isValidId(uid) && (existing().isPublic == true || isOwner(uid) || isAdmin());
+      // Check ownership first so a signed-in user can safely read their own not-yet-created profile document.
+      // For missing documents, avoid evaluating existing().isPublic before the owner check.
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin() || existing().isPublic == true);
       allow list: if existing().isPublic == true || isAdmin();
       allow create: if isVerifiedUser() &&
         isValidId(uid) &&
